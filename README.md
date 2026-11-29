@@ -51,7 +51,7 @@ Client (Cloud Shell / local laptop)
 
 | Component | Configuration |
 | --- | --- |
-| Cloud | Google Cloud / GKE Standard, `us-central1-a` |
+| Cloud | Google Cloud / GKE Standard, one `us-central1` zone (default `us-central1-a`) |
 | Cluster | `gpu-inference-learning` |
 | CPU node pool | `cpu-pool`: 1 × `e2-standard-2` (2 vCPUs, 8 GB RAM, 100 GB boot disk) |
 | GPU node pool | `gpu-l4-pool`: 0 or 1 × `g2-standard-4` (4 vCPUs, 16 GB RAM, 100 GB boot disk) |
@@ -91,6 +91,8 @@ Use **[Start GPU Inference Platform](.github/workflows/start-platform.yml)** fro
 START_GPU_PLATFORM
 ```
 
+Pick a **zone** (`us-central1-a`, `-b` or `-c`; default `a`). The L4 quota covers the whole region, but a single zone can run out of L4 machines (`ZONE_RESOURCE_POOL_EXHAUSTED`, seen in `us-central1-a` on November 28, 2026). If that happens, run **Terraform Destroy (GKE)**, then start again in another zone. The workflow refuses to start in a different zone while a cluster exists, because moving a cluster means deleting it. Every other workflow looks up the cluster's zone itself.
+
 The workflow runs these operations in order:
 
 1. Authenticate GitHub Actions to Google Cloud using OIDC and Workload Identity Federation.
@@ -120,8 +122,9 @@ These remain useful for learning and troubleshooting:
 In Cloud Shell or another environment authenticated to the project:
 
 ```bash
+# Use the zone you started the platform in (default us-central1-a).
 gcloud container clusters get-credentials gpu-inference-learning \
-  --zone us-central1-a --project <YOUR_PROJECT_ID>
+  --zone <ZONE> --project <YOUR_PROJECT_ID>
 
 kubectl get nodes -o wide
 kubectl get pods -o wide

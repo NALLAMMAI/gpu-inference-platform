@@ -7,6 +7,15 @@ on:
         description: 'Type DEPLOY_CPU_ONLY to authorize creating billable GKE resources'
         required: true
         type: string
+      zone:
+        description: 'Zone for the cluster and both node pools (us-central1 only: the L4 quota is regional). Try another if L4s are out of stock.'
+        required: true
+        default: us-central1-a
+        type: choice
+        options:
+          - us-central1-a
+          - us-central1-b
+          - us-central1-c
 
 permissions:
   contents: read
@@ -38,6 +47,9 @@ jobs:
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          # Plain terraform, so $(terraform output -raw ...) returns only the value.
+          terraform_wrapper: false
 
       - name: Initialize GCS remote backend
         run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
@@ -45,11 +57,27 @@ jobs:
       - name: Validate configuration
         run: terraform validate
 
+      - name: Refuse to move an existing cluster
+        env:
+          ZONE: ${{ inputs.zone }}
+        run: |
+          # Changing the zone of an existing cluster makes Terraform delete and
+          # re-create it. Do that explicitly with Terraform Destroy (GKE) first.
+          CURRENT=$(terraform output -raw cluster_zone 2>/dev/null || true)
+          if [ -n "$(terraform state list)" ] && [ -n "$CURRENT" ] && [ "$CURRENT" != "$ZONE" ]; then
+            echo "::error::The cluster already exists in $CURRENT. Run Terraform Destroy (GKE) first, or start with zone $CURRENT."
+            exit 1
+          fi
+          echo "Zone: $ZONE"
+
       - name: Save CPU-only infrastructure plan
+        env:
+          ZONE: ${{ inputs.zone }}
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
             -var="gpu_node_count=0" \
+            -var="zone=$ZONE" \
             -out=tfplan
 
       - name: Apply saved plan

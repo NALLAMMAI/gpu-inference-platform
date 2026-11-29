@@ -70,7 +70,7 @@ The difference between the two runs is the gateway's cost: one extra network hop
 
 All billable steps go through the GitHub Actions workflows.
 
-1. Run **Start GPU Inference Platform** (`start-platform.yml`) with confirmation `START_GPU_PLATFORM`. It creates the cluster and the L4 node and deploys vLLM and the gateway. **This starts billing.**
+1. Run **Start GPU Inference Platform** (`start-platform.yml`) with confirmation `START_GPU_PLATFORM` and a zone. If the L4 is out of stock (`ZONE_RESOURCE_POOL_EXHAUSTED`), destroy and start again in another zone. It creates the cluster and the L4 node and deploys vLLM and the gateway. **This starts billing.**
 2. Record the cold start and the KV cache size vLLM reports at startup:
 
    ```bash
@@ -90,7 +90,9 @@ All billable steps go through the GitHub Actions workflows.
 
 ## Observed
 
-Not run yet.
+**First attempt, November 28, 2026 (01:26 UTC November 29): no L4 available.** The Start workflow created the cluster and CPU node in `us-central1-a`. Scaling the GPU pool to one node then failed after about 25 minutes with `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`: Google had no free L4 machine in that zone. It wasn't a quota problem. In response, the start and apply workflows got a `zone` input (`us-central1-a`, `-b`, `-c`), and the other workflows now look up the cluster's zone instead of assuming `us-central1-a`.
+
+The benchmark itself has not run yet.
 
 ## Why
 
