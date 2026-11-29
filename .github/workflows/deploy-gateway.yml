@@ -37,9 +37,15 @@ jobs:
 
       - name: Configure kubectl
         run: |
+          ZONE=$(gcloud container clusters list --project "${{ vars.GCP_PROJECT_ID }}" \
+            --filter="name=gpu-inference-learning" --format="value(location)")
+          if [ -z "$ZONE" ]; then
+            echo "::error::Cluster gpu-inference-learning not found. Start the platform first."
+            exit 1
+          fi
+          echo "Cluster zone: $ZONE"
           gcloud container clusters get-credentials gpu-inference-learning \
-            --zone us-central1-a \
-            --project "${{ vars.GCP_PROJECT_ID }}"
+            --zone "$ZONE" --project "${{ vars.GCP_PROJECT_ID }}"
 
       - name: Install Helm
         uses: azure/setup-helm@v4

@@ -7,6 +7,15 @@ on:
         description: 'Type START_GPU_PLATFORM to create billable GKE CPU and NVIDIA L4 GPU resources'
         required: true
         type: string
+      zone:
+        description: 'Zone for the cluster and both node pools (us-central1 only: the L4 quota is regional). Try another if L4s are out of stock.'
+        required: true
+        default: us-central1-a
+        type: choice
+        options:
+          - us-central1-a
+          - us-central1-b
+          - us-central1-c
 
 permissions:
   contents: read
@@ -36,6 +45,9 @@ jobs:
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          # Plain terraform, so $(terraform output -raw ...) returns only the value.
+          terraform_wrapper: false
 
       - name: Initialize Terraform GCS backend and validate
         working-directory: terraform
@@ -43,24 +55,40 @@ jobs:
           terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform validate
 
+      - name: Refuse to move an existing cluster
+        working-directory: terraform
+        env:
+          ZONE: ${{ inputs.zone }}
+        run: |
+          # Changing the zone of an existing cluster makes Terraform delete and
+          # re-create it. Do that explicitly with Terraform Destroy (GKE) first.
+          CURRENT=$(terraform output -raw cluster_zone 2>/dev/null || true)
+          if [ -n "$(terraform state list)" ] && [ -n "$CURRENT" ] && [ "$CURRENT" != "$ZONE" ]; then
+            echo "::error::The cluster already exists in $CURRENT. Run Terraform Destroy (GKE) first, or start with zone $CURRENT."
+            exit 1
+          fi
+          echo "Zone: $ZONE"
+
       - name: Step 1 - Create CPU-only GKE cluster
         working-directory: terraform
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          ZONE: ${{ inputs.zone }}
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=$PROJECT_ID" \
-            -var="gpu_node_count=0" -out=cpu-plan
+            -var="gpu_node_count=0" -var="zone=$ZONE" -out=cpu-plan
           terraform apply -input=false -lock-timeout=5m -auto-approve cpu-plan
 
       - name: Step 2 - Scale NVIDIA L4 GPU pool to one node
         working-directory: terraform
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          ZONE: ${{ inputs.zone }}
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=$PROJECT_ID" \
-            -var="gpu_node_count=1" -out=gpu-plan
+            -var="gpu_node_count=1" -var="zone=$ZONE" -out=gpu-plan
           terraform apply -input=false -lock-timeout=5m -auto-approve gpu-plan
 
       - name: Set up gcloud with GKE auth plugin
@@ -71,9 +99,10 @@ jobs:
       - name: Configure kubectl
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          ZONE: ${{ inputs.zone }}
         run: |
           gcloud container clusters get-credentials gpu-inference-learning \
-            --zone us-central1-a --project "$PROJECT_ID"
+            --zone "$ZONE" --project "$PROJECT_ID"
 
       - name: Wait for CPU and GPU nodes
         run: |

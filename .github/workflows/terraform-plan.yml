@@ -33,6 +33,9 @@ jobs:
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
+        with:
+          # Plain terraform, so $(terraform output -raw ...) returns only the value.
+          terraform_wrapper: false
 
       - name: Initialize remote state
         run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
@@ -40,9 +43,18 @@ jobs:
       - name: Validate Terraform
         run: terraform validate
 
+      - name: Read the cluster's zone from Terraform state
+        run: |
+          # Using the zone the cluster was created in; a different zone would make
+          # Terraform plan to replace the whole cluster.
+          ZONE=$(terraform output -raw cluster_zone 2>/dev/null || true)
+          echo "ZONE=${ZONE:-us-central1-a}" >> "$GITHUB_ENV"
+          echo "Cluster zone: ${ZONE:-us-central1-a (default; no cluster in state)}"
+
       - name: Preview CPU-only GKE infrastructure
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=${{ vars.GCP_PROJECT_ID }}" \
             -var="gpu_node_count=0" \
+            -var="zone=$ZONE" \
             -no-color
