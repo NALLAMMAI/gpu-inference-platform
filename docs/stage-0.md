@@ -70,7 +70,7 @@ The difference between the two runs is the gateway's cost: one extra network hop
 
 All billable steps go through the GitHub Actions workflows.
 
-1. Run **Start GPU Inference Platform** (`start-platform.yml`) with confirmation `START_GPU_PLATFORM` and a zone. If the L4 is out of stock (`ZONE_RESOURCE_POOL_EXHAUSTED`), destroy and start again in another zone. It creates the cluster and the L4 node and deploys vLLM and the gateway. **This starts billing.**
+1. Run **Start GPU Inference Platform** (`start-platform.yml`) with confirmation `START_GPU_PLATFORM` and a zone. It creates the cluster and the L4 node and deploys vLLM and the gateway. **This starts billing.**
 2. Record the cold start and the KV cache size vLLM reports at startup:
 
    ```bash
@@ -90,47 +90,14 @@ All billable steps go through the GitHub Actions workflows.
 
 ## Observed
 
-### Getting an L4: three stockouts, then success
+**Startup, November 30, 2026 (single run):**
+- Weights in GPU memory: **14.25 GiB** (predicted 14.2 GiB).
+- KV cache: **5.01 GiB = 93,840 tokens** (predicted about 87,000). The 57 KB-per-token formula holds.
+- Cold start: **about 12 minutes** (image pull 6 min, weight download 3 min, load and warm-up 3 min).
 
-All times are UTC. Each failed attempt created the cluster and CPU node, then waited about 25 minutes for GKE to give up on the L4 node. Each was destroyed afterwards.
+**Learning:** the 7B model takes longer to start than Kubernetes' default 10-minute rollout deadline, so the Deployment was marked failed while the Pod was still loading. The chart now allows 30 minutes.
 
-| Attempt | Zone | Start | Result |
-| --- | --- | --- | --- |
-| 1 | us-central1-a | Nov 29 01:26 | `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`: no free L4 |
-| 2 | us-central1-b | Nov 29 02:19 | Same |
-| 3 | us-central1-c | Nov 29 03:54 | Same |
-| 4 | us-central1-a | Nov 30 00:10 | L4 node ready about 1 minute after the GPU step started |
-
-None of these were quota problems: the quota allows one L4 in `us-central1`, but Google had no free machine. After attempt 1, the start and apply workflows got a `zone` input, and the other workflows look up the cluster's zone instead of assuming `us-central1-a`. **Lesson:** GPU *capacity* is a separate risk from GPU *quota*, and at this scale the only fix is to retry, in another zone or later.
-
-### Cold start: about 12 minutes, longer than Kubernetes' default deadline
-
-Attempt 4, measured from the vLLM Pod's events and logs (single run):
-
-| Phase | Time |
-| --- | --- |
-| Pull `vllm/vllm-openai:v0.11.0` (12.4 GB) | 5 min 55 s |
-| Download weights from Hugging Face | 2 min 47 s |
-| Load weights onto the GPU | about 1 min (232 s including the download) |
-| Warm-up: `torch.compile` 32 s, CUDA graph capture 13 s | about 1 min |
-| **Total, rollout start to Pod ready** | **12 min 12 s** |
-
-The Start workflow still failed. A Deployment that has no ready Pod after `progressDeadlineSeconds` (600 s by default) is marked `ProgressDeadlineExceeded`, and `helm --wait` stops on that even though its own 15-minute timeout hadn't run out. The Pod itself was fine: it kept starting, became ready about 2 minutes later, and the Deployment recovered on its own. Because the workflow stopped, the gateway wasn't deployed and had to be deployed separately. The 0.6B model never hit this limit: its weights loaded in seconds. Fix: `progressDeadlineSeconds: 1800`, a startup probe budget of 30 minutes, and `helm --wait --timeout 30m`.
-
-### Memory: matches the prediction
-
-From vLLM's startup log:
-
-| | Predicted | Measured |
-| --- | --- | --- |
-| Model weights in GPU memory | 15.2 GB (14.2 GiB) | **14.25 GiB** |
-| KV cache memory | about 5 GB | **5.01 GiB** |
-| KV cache size | about 87,000 tokens | **93,840 tokens** |
-| Full 8,192-token requests that fit at once | | **11.46** |
-
-5.01 GiB ÷ 57,344 bytes per token ≈ 93,800 tokens, so the per-token formula holds. The earlier estimate was low only because the free memory was rounded down. The Pod didn't exceed its 14Gi RAM limit while loading.
-
-The benchmark itself has not run yet.
+The benchmark has not run yet.
 
 ## Why
 
