@@ -7,12 +7,30 @@ alertmanager:
 defaultRules:
   create: false
 
+# Master switch for the Kubernetes component monitors below. On only so the
+# kubelet's cAdvisor endpoint can be scraped; every other component stays off.
 kubernetesServiceMonitors:
-  enabled: false
+  enabled: true
 
 kubeApiServer:
   enabled: false
+# Container CPU use and throttling (for the gateway panel in the InstructCoder
+# dashboard) come from cAdvisor, which runs inside the kubelet. Scrape only that
+# endpoint and keep only the CPU metrics, so Prometheus stays small.
 kubelet:
+  enabled: true
+  serviceMonitor:
+    kubelet: false
+    probes: false
+    resource: false
+    cAdvisor: true
+    cAdvisorMetricRelabelings:
+      - sourceLabels: [__name__]
+        action: keep
+        regex: container_cpu_usage_seconds_total|container_cpu_cfs_periods_total|container_cpu_cfs_throttled_periods_total
+coreDns:
+  enabled: false
+kubeDns:
   enabled: false
 kubeControllerManager:
   enabled: false
