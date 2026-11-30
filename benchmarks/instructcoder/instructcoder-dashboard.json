@@ -81,7 +81,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "instructcoder_output_tokens_per_s{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_output_tokens_per_s{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -93,7 +93,7 @@
             "uid": "${datasource}"
           },
           "refId": "B",
-          "expr": "instructcoder_requests_per_s{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_requests_per_s{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -105,7 +105,7 @@
             "uid": "${datasource}"
           },
           "refId": "C",
-          "expr": "instructcoder_ttft_ms_p50{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p50{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -117,7 +117,7 @@
             "uid": "${datasource}"
           },
           "refId": "D",
-          "expr": "instructcoder_ttft_ms_p95{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p95{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -129,7 +129,7 @@
             "uid": "${datasource}"
           },
           "refId": "E",
-          "expr": "instructcoder_tpot_ms_mean{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_tpot_ms_mean{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -141,7 +141,7 @@
             "uid": "${datasource}"
           },
           "refId": "F",
-          "expr": "instructcoder_latency_s_p95{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_latency_s_p95{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -153,7 +153,7 @@
             "uid": "${datasource}"
           },
           "refId": "G",
-          "expr": "instructcoder_failed{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_failed{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -165,7 +165,7 @@
             "uid": "${datasource}"
           },
           "refId": "H",
-          "expr": "instructcoder_finish_length{run_id=\"$run_id\"}",
+          "expr": "max by (target, concurrency) (instructcoder_finish_length{run_id=\"$run_id\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -285,7 +285,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       }
@@ -333,7 +337,11 @@
       "fieldConfig": {
         "defaults": {
           "unit": "ms",
-          "min": 0
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       }
@@ -380,7 +388,11 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "ms"
+          "unit": "ms",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       }
