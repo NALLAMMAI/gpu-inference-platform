@@ -66,7 +66,7 @@ jobs:
           helm template learning helm/vllm > /tmp/vllm-rendered.yaml
 
       - name: Deploy vLLM to GPU
-        run: helm upgrade --install learning helm/vllm --wait --timeout 15m
+        run: helm upgrade --install learning helm/vllm --wait --timeout 30m
 
       - name: Show vLLM Pod and Service
         run: |

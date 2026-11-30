@@ -4,6 +4,7 @@ metadata:
   name: {{ .Release.Name }}-vllm
 spec:
   replicas: {{ .Values.replicaCount }}
+  progressDeadlineSeconds: {{ .Values.progressDeadlineSeconds }}
   strategy:
     type: Recreate
   selector:
@@ -49,7 +50,7 @@ spec:
               path: /health
               port: 8000
             periodSeconds: 10
-            failureThreshold: 90
+            failureThreshold: {{ .Values.startupProbeFailureThreshold }}
           readinessProbe:
             httpGet:
               path: /health

@@ -91,7 +91,7 @@ Use **[Start GPU Inference Platform](.github/workflows/start-platform.yml)** fro
 START_GPU_PLATFORM
 ```
 
-Pick a **zone** (`us-central1-a`, `-b` or `-c`; default `a`). The L4 quota covers the whole region, but a single zone can run out of L4 machines (`ZONE_RESOURCE_POOL_EXHAUSTED`, seen in `us-central1-a` on November 28, 2026). If that happens, run **Terraform Destroy (GKE)**, then start again in another zone. The workflow refuses to start in a different zone while a cluster exists, because moving a cluster means deleting it. Every other workflow looks up the cluster's zone itself.
+Pick a **zone** (`us-central1-a`, `-b` or `-c`; default `a`). The L4 quota covers the whole region. The workflow refuses to start in a different zone while a cluster exists, because moving a cluster means deleting it. Every other workflow looks up the cluster's zone itself.
 
 The workflow runs these operations in order:
 

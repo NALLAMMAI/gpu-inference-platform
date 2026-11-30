@@ -15,6 +15,15 @@ gpuMemoryUtilization: 0.90
 # Node disk used to cache the downloaded model. The 7B weights are about 15 GB,
 # so the old 10Gi limit would get the Pod evicted mid-download.
 modelCacheSizeLimit: 30Gi
+# Cold start, measured November 29, 2026 on the L4 with the 7B model: about 12
+# minutes (image pull 6 min for 12.4 GB, weight download 2.8 min, load and
+# warm-up about 3 min). Kubernetes' default rollout deadline is 10 minutes, so
+# the Deployment was marked Failed while the Pod was still starting.
+# Rollout deadline: how long the Deployment may go without a ready Pod.
+progressDeadlineSeconds: 1800
+# Startup probe budget after the container starts (download + load + warm-up,
+# about 7 minutes measured): failureThreshold x 10 s, so 180 = 30 minutes.
+startupProbeFailureThreshold: 180
 service:
   port: 8000
 resources:
