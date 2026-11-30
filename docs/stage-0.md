@@ -41,7 +41,7 @@ At roughly 3.5 characters per token, plus about 60 tokens of system prompt and i
 
 **Speed for one user.** Each new token needs the full 15.2 GB of weights read from GPU memory. At the L4's roughly 300 GB/s, that is at least **~50 ms per output token** (about 20 tokens/s), versus about 7 ms measured for the 0.6B model on November 8. A median answer of ~150 tokens should take around **8 seconds** at concurrency 1.
 
-**Cold start.** The Pod downloads about 15 GB before it can serve, so expect minutes rather than seconds.
+**Cold start.** The Pod downloads about 15 GB before it can serve, so expect minutes rather than seconds. (Measured: about 12 minutes including the image pull; see Observed.)
 
 ## How the two runs are measured
 
@@ -90,7 +90,45 @@ All billable steps go through the GitHub Actions workflows.
 
 ## Observed
 
-**First attempt, November 28, 2026 (01:26 UTC November 29): no L4 available.** The Start workflow created the cluster and CPU node in `us-central1-a`. Scaling the GPU pool to one node then failed after about 25 minutes with `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`: Google had no free L4 machine in that zone. It wasn't a quota problem. In response, the start and apply workflows got a `zone` input (`us-central1-a`, `-b`, `-c`), and the other workflows now look up the cluster's zone instead of assuming `us-central1-a`.
+### Getting an L4: three stockouts, then success
+
+All times are UTC. Each failed attempt created the cluster and CPU node, then waited about 25 minutes for GKE to give up on the L4 node. Each was destroyed afterwards.
+
+| Attempt | Zone | Start | Result |
+| --- | --- | --- | --- |
+| 1 | us-central1-a | Nov 29 01:26 | `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`: no free L4 |
+| 2 | us-central1-b | Nov 29 02:19 | Same |
+| 3 | us-central1-c | Nov 29 03:54 | Same |
+| 4 | us-central1-a | Nov 30 00:10 | L4 node ready about 1 minute after the GPU step started |
+
+None of these were quota problems: the quota allows one L4 in `us-central1`, but Google had no free machine. After attempt 1, the start and apply workflows got a `zone` input, and the other workflows look up the cluster's zone instead of assuming `us-central1-a`. **Lesson:** GPU *capacity* is a separate risk from GPU *quota*, and at this scale the only fix is to retry, in another zone or later.
+
+### Cold start: about 12 minutes, longer than Kubernetes' default deadline
+
+Attempt 4, measured from the vLLM Pod's events and logs (single run):
+
+| Phase | Time |
+| --- | --- |
+| Pull `vllm/vllm-openai:v0.11.0` (12.4 GB) | 5 min 55 s |
+| Download weights from Hugging Face | 2 min 47 s |
+| Load weights onto the GPU | about 1 min (232 s including the download) |
+| Warm-up: `torch.compile` 32 s, CUDA graph capture 13 s | about 1 min |
+| **Total, rollout start to Pod ready** | **12 min 12 s** |
+
+The Start workflow still failed. A Deployment that has no ready Pod after `progressDeadlineSeconds` (600 s by default) is marked `ProgressDeadlineExceeded`, and `helm --wait` stops on that even though its own 15-minute timeout hadn't run out. The Pod itself was fine: it kept starting, became ready about 2 minutes later, and the Deployment recovered on its own. Because the workflow stopped, the gateway wasn't deployed and had to be deployed separately. The 0.6B model never hit this limit: its weights loaded in seconds. Fix: `progressDeadlineSeconds: 1800`, a startup probe budget of 30 minutes, and `helm --wait --timeout 30m`.
+
+### Memory: matches the prediction
+
+From vLLM's startup log:
+
+| | Predicted | Measured |
+| --- | --- | --- |
+| Model weights in GPU memory | 15.2 GB (14.2 GiB) | **14.25 GiB** |
+| KV cache memory | about 5 GB | **5.01 GiB** |
+| KV cache size | about 87,000 tokens | **93,840 tokens** |
+| Full 8,192-token requests that fit at once | | **11.46** |
+
+5.01 GiB ÷ 57,344 bytes per token ≈ 93,800 tokens, so the per-token formula holds. The earlier estimate was low only because the free memory was rounded down. The Pod didn't exceed its 14Gi RAM limit while loading.
 
 The benchmark itself has not run yet.
 

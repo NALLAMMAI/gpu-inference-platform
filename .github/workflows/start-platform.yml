@@ -122,7 +122,7 @@ jobs:
       - name: Step 3 - Deploy vLLM to NVIDIA L4
         run: |
           helm lint helm/vllm
-          helm upgrade --install learning helm/vllm --wait --timeout 15m
+          helm upgrade --install learning helm/vllm --wait --timeout 30m
 
       - name: Step 4 - Deploy FastAPI gateway to CPU node
         run: |
