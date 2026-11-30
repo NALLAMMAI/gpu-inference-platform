@@ -95,6 +95,7 @@ jobs:
           helm repo update
           kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
           helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+            --version 94.3.0 \
             -n monitoring -f monitoring/stack-values.yaml --wait --timeout 12m
           kubectl apply -f monitoring/vllm-servicemonitor.yaml
           helm upgrade --install dcgm-exporter gpu-helm-charts/dcgm-exporter \
@@ -103,6 +104,7 @@ jobs:
             --set-file customMetrics=monitoring/dcgm-basic.csv \
             --wait --timeout 8m
           helm upgrade --install benchmark-pushgateway prometheus-community/prometheus-pushgateway \
+            --version 3.11.2 \
             -n monitoring -f benchmarks/final-benchmark/pushgateway-values.yaml \
             --wait --timeout 6m
       - name: Run the load test inside the vLLM pod, direct and through the gateway
