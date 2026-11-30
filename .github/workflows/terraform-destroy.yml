@@ -76,3 +76,18 @@ jobs:
             exit 1
           fi
           echo "Terraform state is empty."
+
+      - name: Set up gcloud
+        if: always()
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Delete leftover L4 reservations
+        if: always()
+        working-directory: .
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          # A reservation left by a crashed Start run bills like a running L4
+          # until it deletes itself (2 h). Warn instead of failing the destroy.
+          .github/scripts/release-l4-reservations.sh \
+            || echo "::warning::Could not check or delete L4 reservations (missing compute.reservations permissions?)."

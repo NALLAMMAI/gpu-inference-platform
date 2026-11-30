@@ -8,14 +8,29 @@ on:
         required: true
         type: string
       zone:
-        description: 'Zone for the cluster and both node pools (us-central1 only: the L4 quota is regional). Try another if L4s are out of stock.'
+        description: 'auto = try every North American zone with L4s until one has a GPU free. Or pick one zone.'
         required: true
-        default: us-central1-a
+        default: auto
         type: choice
         options:
+          - auto
           - us-central1-a
           - us-central1-b
           - us-central1-c
+          - us-east4-a
+          - us-east4-c
+          - us-east1-b
+          - us-east1-c
+          - us-east1-d
+          - us-west1-a
+          - us-west1-b
+          - us-west1-c
+          - us-west4-a
+          - us-west4-c
+          - northamerica-northeast1-b
+          - northamerica-northeast1-c
+          - northamerica-northeast2-a
+          - northamerica-northeast2-b
 
 permissions:
   contents: read
@@ -24,6 +39,14 @@ permissions:
 concurrency:
   group: terraform-gke-state
   cancel-in-progress: false
+
+env:
+  # Order tried with zone=auto: us-central1 first (where the A100 quota is),
+  # then other North American regions. GPUS_ALL_REGIONS=1 still means one GPU
+  # at a time, wherever it is.
+  L4_ZONES: >-
+    us-central1-a us-central1-b us-central1-c us-east4-a us-east4-c us-east1-b us-east1-c us-east1-d us-west1-a us-west1-b us-west1-c us-west4-a us-west4-c northamerica-northeast1-b northamerica-northeast1-c northamerica-northeast2-a northamerica-northeast2-b
+  RESERVATION: l4-probe-${{ github.run_id }}
 
 jobs:
   start-platform:
@@ -55,25 +78,58 @@ jobs:
           terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform validate
 
-      - name: Refuse to move an existing cluster
+      - name: Set up gcloud with GKE auth plugin and beta commands
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: 'gke-gcloud-auth-plugin,beta'
+
+      - name: Choose zones to try
         working-directory: terraform
         env:
-          ZONE: ${{ inputs.zone }}
+          INPUT_ZONE: ${{ inputs.zone }}
         run: |
           # Changing the zone of an existing cluster makes Terraform delete and
           # re-create it. Do that explicitly with Terraform Destroy (GKE) first.
           CURRENT=$(terraform output -raw cluster_zone 2>/dev/null || true)
-          if [ -n "$(terraform state list)" ] && [ -n "$CURRENT" ] && [ "$CURRENT" != "$ZONE" ]; then
-            echo "::error::The cluster already exists in $CURRENT. Run Terraform Destroy (GKE) first, or start with zone $CURRENT."
-            exit 1
+          if [ -n "$(terraform state list)" ] && [ -n "$CURRENT" ]; then
+            if [ "$INPUT_ZONE" != auto ] && [ "$INPUT_ZONE" != "$CURRENT" ]; then
+              echo "::error::The cluster already exists in $CURRENT. Run Terraform Destroy (GKE) first, or start with zone $CURRENT or auto."
+              exit 1
+            fi
+            CANDIDATES=$CURRENT
+            echo "A cluster already exists in $CURRENT; only that zone can be used."
+          elif [ "$INPUT_ZONE" = auto ]; then
+            CANDIDATES=$L4_ZONES
+          else
+            CANDIDATES=$INPUT_ZONE
           fi
-          echo "Zone: $ZONE"
+          echo "CANDIDATES=$CANDIDATES" >> "$GITHUB_ENV"
+          echo "Zones to try: $CANDIDATES"
+
+      - name: Find a zone with a free L4 and reserve it
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          # A GPU node that already runs holds the project's only GPU (quota 1).
+          RUNNING=$(gcloud compute instances list --project "$PROJECT_ID" \
+            --filter="labels.goog-k8s-node-pool-name=gpu-l4-pool" \
+            --format="value(zone.basename())" | head -n1)
+          if [ -n "$RUNNING" ]; then
+            echo "A GPU node already runs in $RUNNING; nothing to reserve."
+            echo "ZONE=$RUNNING" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Leftovers from a crashed run would use up the GPU quota.
+          .github/scripts/release-l4-reservations.sh
+          # shellcheck disable=SC2086 # CANDIDATES is a space-separated list
+          ZONE=$(.github/scripts/reserve-l4.sh "$RESERVATION" $CANDIDATES)
+          echo "ZONE=$ZONE" >> "$GITHUB_ENV"
+          echo "### Got an L4 in \`$ZONE\` (region \`${ZONE%-*}\`)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Step 1 - Create CPU-only GKE cluster
         working-directory: terraform
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          ZONE: ${{ inputs.zone }}
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=$PROJECT_ID" \
@@ -84,22 +140,15 @@ jobs:
         working-directory: terraform
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          ZONE: ${{ inputs.zone }}
         run: |
           terraform plan -input=false -lock-timeout=5m \
             -var="project_id=$PROJECT_ID" \
             -var="gpu_node_count=1" -var="zone=$ZONE" -out=gpu-plan
           terraform apply -input=false -lock-timeout=5m -auto-approve gpu-plan
 
-      - name: Set up gcloud with GKE auth plugin
-        uses: google-github-actions/setup-gcloud@v3
-        with:
-          install_components: 'gke-gcloud-auth-plugin'
-
       - name: Configure kubectl
         env:
           PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          ZONE: ${{ inputs.zone }}
         run: |
           gcloud container clusters get-credentials gpu-inference-learning \
             --zone "$ZONE" --project "$PROJECT_ID"
@@ -115,6 +164,11 @@ jobs:
           kubectl get nodes -l cloud.google.com/gke-nodepool=gpu-l4-pool \
             -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}'
           echo
+
+      - name: Release the L4 reservation (the GPU node keeps its GPU)
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: .github/scripts/release-l4-reservations.sh
 
       - name: Install Helm
         uses: azure/setup-helm@v4
@@ -145,3 +199,17 @@ jobs:
           kubectl get pods -A -o wide || true
           kubectl describe pods -l app=learning-vllm || true
           kubectl logs -l app=learning-vllm --tail=100 || true
+
+      - name: Release the L4 reservation if the run failed
+        if: failure()
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: .github/scripts/release-l4-reservations.sh || true
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "Zone: ${ZONE:-none}"
+          if [ -n "${ZONE:-}" ]; then
+            echo "Region: ${ZONE%-*}"
+          fi
