@@ -24,7 +24,7 @@ Requires the existing kube-prometheus-stack release `monitoring` and namespace
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 helm upgrade --install benchmark-pushgateway prometheus-community/prometheus-pushgateway \
-  -n monitoring -f benchmarks/final-benchmark/pushgateway-values.yaml
+  --version 3.11.2 -n monitoring -f benchmarks/final-benchmark/pushgateway-values.yaml
 kubectl -n monitoring get servicemonitor
 kubectl -n monitoring get svc
 ```
