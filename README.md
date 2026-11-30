@@ -51,7 +51,7 @@ Client (Cloud Shell / local laptop)
 
 | Component | Configuration |
 | --- | --- |
-| Cloud | Google Cloud / GKE Standard, one `us-central1` zone (default `us-central1-a`) |
+| Cloud | Google Cloud / GKE Standard, one zone with a free L4 (searched automatically, us-central1 first) |
 | Cluster | `gpu-inference-learning` |
 | CPU node pool | `cpu-pool`: 1 × `e2-standard-2` (2 vCPUs, 8 GB RAM, 100 GB boot disk) |
 | GPU node pool | `gpu-l4-pool`: 0 or 1 × `g2-standard-4` (4 vCPUs, 16 GB RAM, 100 GB boot disk) |
@@ -91,16 +91,17 @@ Use **[Start GPU Inference Platform](.github/workflows/start-platform.yml)** fro
 START_GPU_PLATFORM
 ```
 
-Pick a **zone** (`us-central1-a`, `-b` or `-c`; default `a`). The L4 quota covers the whole region. The workflow refuses to start in a different zone while a cluster exists, because moving a cluster means deleting it. Every other workflow looks up the cluster's zone itself.
+Leave **zone** at `auto` (the default). The workflow tries every North American zone that has L4s, us-central1 first, and reserves the first free L4 with a Compute Engine reservation. Each try takes seconds, so a stockout no longer costs a cluster build. It then builds the cluster in that zone, releases the reservation once the GPU node is up (the node keeps its GPU), and names the zone in the run summary. The reservation also deletes itself after 2 hours if a run dies. You can pick one zone instead. The workflow refuses to start in a different zone while a cluster exists, because moving a cluster means deleting it. Every other workflow looks up the cluster's zone itself. The project's GPU quota is still one GPU at a time (`GPUS_ALL_REGIONS = 1`); each region has its own L4 quota of 1.
 
 The workflow runs these operations in order:
 
 1. Authenticate GitHub Actions to Google Cloud using OIDC and Workload Identity Federation.
-2. Initialize Terraform from the GCS remote state and create the GKE cluster, CPU pool (1 node), and GPU pool (**0 nodes**).
-3. Apply Terraform again with `gpu_node_count=1` to provision the NVIDIA L4 worker.
-4. Configure `kubectl` and wait for both node pools to become Ready.
-5. Install the vLLM Helm chart and wait for readiness.
-6. Install the FastAPI gateway Helm chart and verify deployments/Services.
+2. Find a zone with a free L4 and reserve it.
+3. Initialize Terraform from the GCS remote state and create the GKE cluster, CPU pool (1 node), and GPU pool (**0 nodes**) in that zone.
+4. Apply Terraform again with `gpu_node_count=1` to provision the NVIDIA L4 worker, which uses the reservation.
+5. Configure `kubectl`, wait for both node pools to become Ready, and release the reservation.
+6. Install the vLLM Helm chart and wait for readiness.
+7. Install the FastAPI gateway Helm chart and verify deployments/Services.
 
 **Note:** The combined startup workflow has been committed but had **not been tested end-to-end** as of this README update. It creates billable resources. A failed workflow **does not automatically roll back** infrastructure already created: inspect the run and run the destroy workflow if you are stopping.
 
@@ -115,14 +116,14 @@ These remain useful for learning and troubleshooting:
 | 3 | [Deploy vLLM](.github/workflows/deploy-vllm.yml) | `DEPLOY_VLLM` |
 | 4 | [Deploy FastAPI Gateway](.github/workflows/deploy-gateway.yml) | Manually dispatch |
 
-**Prerequisites:** A GCP project with billing enabled, the needed GKE/Compute APIs and GPU quotas, the preconfigured GitHub repository variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `TF_STATE_BUCKET`), authorized Workload Identity Federation, and an existing GCS bucket for Terraform state, whose name is set in `TF_STATE_BUCKET`.
+**Prerequisites:** A GCP project with billing enabled, the needed GKE/Compute APIs and GPU quotas, the preconfigured GitHub repository variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `TF_STATE_BUCKET`), authorized Workload Identity Federation, and an existing GCS bucket for Terraform state, whose name is set in `TF_STATE_BUCKET`. For `zone=auto`, the workflow's service account also needs `compute.reservations.create`, `.delete`, `.get` and `.list` (for example a small custom role).
 
 ### Verify after startup
 
 In Cloud Shell or another environment authenticated to the project:
 
 ```bash
-# Use the zone you started the platform in (default us-central1-a).
+# Use the zone the Start run reported in its summary.
 gcloud container clusters get-credentials gpu-inference-learning \
   --zone <ZONE> --project <YOUR_PROJECT_ID>
 

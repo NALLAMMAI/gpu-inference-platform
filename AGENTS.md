@@ -6,7 +6,7 @@ Instructions for AI coding agents (Claude Code, Codex, Cursor, and others) worki
 
 A learning and portfolio project that serves an OpenAI-compatible LLM API on Google Kubernetes Engine:
 
-- **Terraform** (`terraform/`) creates a GKE Standard cluster `gpu-inference-learning` in one `us-central1` zone (default `us-central1-a`; `start-platform.yml` and `terraform-apply.yml` take a `zone` input, and the other workflows find the cluster's zone themselves) with a CPU pool (`cpu-pool`, 1 × e2-standard-2) and an NVIDIA L4 pool (`gpu-l4-pool`, 0 or 1 × g2-standard-4). State lives in a GCS bucket.
+- **Terraform** (`terraform/`) creates a GKE Standard cluster `gpu-inference-learning` in one zone; the provider region is derived from it. `start-platform.yml` defaults to `zone=auto`: `.github/scripts/reserve-l4.sh` tries North American L4 zones in order (us-central1 first), holds the first free L4 with a Compute Engine reservation (`l4-probe-<run id>`, auto-deleted after 2 h, released by `.github/scripts/release-l4-reservations.sh` once the GPU node is up), and builds the cluster there. `terraform-apply.yml` takes a fixed `zone`; the other workflows find the cluster's zone themselves. The cluster has a CPU pool (`cpu-pool`, 1 × e2-standard-2) and an NVIDIA L4 pool (`gpu-l4-pool`, 0 or 1 × g2-standard-4). State lives in a GCS bucket.
 - **vLLM** (`helm/vllm/`, release `learning`) serves `Qwen/Qwen2.5-Coder-7B-Instruct` on the L4 (Stage 0; earlier benchmarks used `Qwen/Qwen3-0.6B`). Model, `maxModelLen`, `gpuMemoryUtilization` and the model cache size are set in `helm/vllm/values.yaml`. Service `learning-vllm:8000`, routes `/v1/models`, `/v1/chat/completions`, `/health`, `/metrics`.
 - **FastAPI gateway** (`helm/gateway/`, release `learning-gateway`) runs on the CPU pool and forwards requests to vLLM. Service `learning-gateway-gateway:8080`. Its code is `helm/gateway/files/main.py`, shipped in a ConfigMap and installed with `pip` at pod start (no custom image yet). It forwards `"stream": true` responses chunk by chunk through one shared httpx connection pool. Timeouts come from `GATEWAY_CONNECT_TIMEOUT_S` (default 5) and `GATEWAY_READ_TIMEOUT_S` (default 120, the maximum gap between chunks).
 - **Monitoring** (`monitoring/`): kube-prometheus-stack (release `monitoring`, namespace `monitoring`), NVIDIA DCGM Exporter on the GPU node, and a vLLM ServiceMonitor. Grafana dashboards are stored as JSON.
@@ -85,7 +85,7 @@ Against a running cluster, with a port-forward open: `python3 tests/smoke_test.p
 | Gateway behaviour | `helm/gateway/files/main.py`, tests in `tests/gateway/` |
 | Local dev servers, Python deps | `Makefile`, `pyproject.toml`, `dev/fake_vllm.py` |
 | Agent permissions and hooks | `.claude/settings.json`, `.claude/hooks/`, tests in `tests/hooks/` |
-| Start / scale / deploy / destroy | `.github/workflows/` (`start-platform.yml` is the all-in-one) |
+| Start / scale / deploy / destroy | `.github/workflows/` (`start-platform.yml` is the all-in-one); L4 zone search in `.github/scripts/`, tests in `tests/scripts/` |
 | Official benchmark pipeline | `.github/workflows/run-final-benchmark.yml`, `benchmarks/final-benchmark/` |
 | Code-edit benchmark (vLLM vs gateway) | `.github/workflows/run-instructcoder-benchmark.yml`, `benchmarks/instructcoder/` |
 | Monitoring setup and verification | `monitoring/README.md`, `benchmarks/final-benchmark/benchmark-monitoring.md` |
