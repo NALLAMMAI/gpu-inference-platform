@@ -267,6 +267,17 @@ def closed_loop_ramp(results: list[Result], concurrency: int) -> float:
     return sent[concurrency] if len(sent) > concurrency else float("inf")
 
 
+def time_avg_in_flight(results: list[Result], start: float, end: float) -> float:
+    """Average number of requests running between start and end (seconds from the level's start)."""
+    total = 0.0
+    for r in results:
+        if r.sent_s is None:
+            continue
+        overlap = min(end, r.sent_s + r.latency_s) - max(start, r.sent_s)
+        total += max(0.0, overlap)
+    return total / (end - start)
+
+
 def max_in_flight(results: list[Result]) -> int:
     events = []
     for r in results:
@@ -330,6 +341,8 @@ def summarize(
         "finish_length": finish_reasons.get("length", 0),
         # Most requests running at the same moment, as seen by the client.
         "max_in_flight": max_in_flight(results),
+        # Average requests running during the steady window (Little's law: rate x mean latency).
+        "steady_in_flight_mean": round(time_avg_in_flight(results, *window), 1) if window else None,
         # With --rate: how late requests were sent compared with their planned arrival time.
         "send_lag_ms_p95": stat(lag_ms, 95),
         "send_lag_ms_max": round(max(lag_ms), 2) if lag_ms else None,

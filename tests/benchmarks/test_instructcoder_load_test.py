@@ -246,3 +246,12 @@ def test_duration_sets_requests_per_rate_level(tmp_path, fake_vllm_server, fast_
         4,
         8,
     ]
+
+
+def test_steady_in_flight_mean_follows_littles_law():
+    load_test = _load_script()
+    # One request sent every 0.5 s, each taking 2 s: 2 req/s x 2 s = 4 in flight on average.
+    results = [_result(load_test, k * 0.5, 2.0) for k in range(100)]
+    summary = load_test.summarize(("rate", 2.0), results, wall_s=51.5, ramp_s=5.0)
+    assert summary["steady_in_flight_mean"] == 4.0
+    assert summary["max_in_flight"] == 4

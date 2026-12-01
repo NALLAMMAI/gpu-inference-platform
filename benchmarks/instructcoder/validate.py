@@ -105,17 +105,6 @@ def find_targets(results_dir: Path) -> list[list[Level]]:
     return [lv for d in sorted(p for p in results_dir.iterdir() if p.is_dir()) if (lv := load_levels(d))]
 
 
-def time_avg_in_flight(results: list[load_test.Result], start: float, end: float) -> float:
-    """Average number of requests running between start and end (seconds from the level's start)."""
-    total = 0.0
-    for r in results:
-        if r.sent_s is None:
-            continue
-        overlap = min(end, r.sent_s + r.latency_s) - max(start, r.sent_s)
-        total += max(0.0, overlap)
-    return total / (end - start)
-
-
 def measurement_checks(lv: Level) -> list[Check]:
     s, out = lv.summary, []
 
@@ -154,8 +143,8 @@ def measurement_checks(lv: Level) -> list[Check]:
         start, end = s.get("steady_from_s"), s.get("steady_to_s")
         if start is not None and end is not None:
             mid = (start + end) / 2
-            first = time_avg_in_flight(lv.results, start, mid)
-            second = time_avg_in_flight(lv.results, mid, end)
+            first = load_test.time_avg_in_flight(lv.results, start, mid)
+            second = load_test.time_avg_in_flight(lv.results, mid, end)
             piling = first > 0 and second / first > PILE_UP_RATIO
             add(
                 "requests did not pile up",
@@ -245,7 +234,7 @@ def server_checks(lv: Level, client: httpx.Client, base: str) -> list[Check]:
     if server_in_flight is None:
         out.append(check("requests in flight: client vs vLLM", "SKIP", "no data in the window"))
     else:
-        c = time_avg_in_flight(lv.results, start, end)
+        c = load_test.time_avg_in_flight(lv.results, start, end)
         ok = abs(c - server_in_flight) <= IN_FLIGHT_TOLERANCE * max(server_in_flight, 1.0)
         out.append(
             check(
