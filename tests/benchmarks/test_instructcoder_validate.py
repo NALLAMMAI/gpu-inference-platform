@@ -66,7 +66,7 @@ def test_measurement_checks_pass_for_an_on_time_steady_run():
     checks = _by_name(validate.measurement_checks(_level(_results())))
     assert {name: c.status for name, c in checks.items()} == {
         "requests succeeded": "PASS",
-        "none cut off at max_tokens": "PASS",
+        "answers cut off at max_tokens": "PASS",
         "steady sample size": "PASS",
         "client sent on time": "PASS",
         "requests did not pile up": "PASS",
@@ -182,3 +182,18 @@ def test_end_to_end_on_a_tiny_rate_run(tmp_path, fake_vllm_server, fast_vllm):
     text = report.read_text()
     assert "| vllm | rate=40 | client sent on time |" in text
     assert "| vllm | rate=40 | steady sample size | FAIL |" in text
+
+
+def test_a_few_cut_off_answers_are_a_note_and_many_fail():
+    def checks(n, cut):
+        results = _results(n=n)
+        for r in results[:cut]:
+            r.finish_reason = "length"
+        return _by_name(validate.measurement_checks(_level(results)))["answers cut off at max_tokens"]
+
+    one_in_2000 = checks(2000, 1)
+    assert one_in_2000.status == "NOTE"
+    assert one_in_2000.detail == "1 cut off (0.05%): example 0"
+    assert checks(200, 2).status == "FAIL"  # 1%
+    assert checks(2000, 10).status == "NOTE"  # exactly 0.5%
+    assert checks(2000, 11).status == "FAIL"
