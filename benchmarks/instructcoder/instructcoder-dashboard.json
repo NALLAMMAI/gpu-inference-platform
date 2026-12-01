@@ -1344,6 +1344,100 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "vLLM mean time to first token (ms)",
+      "description": "vLLM's own average, per minute, over requests whose first token came in that minute. The client's per-rate values in the tables above should be a little higher (HTTP and, through the gateway, the extra hop), never lower. The exact per-rate comparison is in validation.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 76
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "1000 * sum(rate(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[1m])) / sum(rate(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[1m]))",
+          "legendFormat": "vLLM mean",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "vLLM mean time per output token (ms)",
+      "description": "vLLM's own average time per output token, per minute, over requests that finished in that minute. Should match the client's steady TPOT mean in the tables above to within a few percent. The exact per-rate comparison is in validation.md.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 76
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "1000 * sum(rate(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[1m])) / sum(rate(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[1m]))",
+          "legendFormat": "vLLM mean",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0
+        },
+        "overrides": []
+      }
     }
   ]
 }
