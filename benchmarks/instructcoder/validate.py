@@ -28,6 +28,8 @@ Output checks, when the run saved the generated text (load_test.py --save-output
 - similarity to InstructCoder's reference edit (a rough signal, not correctness);
 - the same request gives (nearly) the same edit at every load level. The levels send
   the same requests at temperature 0, so a change means load affects the output.
+--save-scores writes these per request (no generated text), to find the worst edits or
+compare runs edit by edit.
 
 Prints a Markdown report and exits 1 if any check FAILs.
 """
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import csv
 import difflib
 import json
 import re
@@ -299,43 +302,79 @@ def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
-def output_checks(levels: list[Level], examples: list[dict] | None) -> list[Check]:
+def output_scores(levels: list[Level], examples: list[dict] | None) -> list[dict]:
+    """One row per answered request: what the output checks look at, without the generated text.
+
+    Columns: target, level, example_index, finish_reason, completion_tokens, has_code_block,
+    parses, similarity_to_reference (empty without the dataset), identical_to_lowest_load and
+    similarity_to_lowest_load (empty at the lowest load itself, or without a code block in either).
+    """
+    with_text = [lv for lv in levels if any(r.output for r in lv.results)]
+    if not with_text:
+        return []
+    base = with_text[0]
+    base_code = {r.example_index: extract_code(r.output) for r in base.results if r.ok}
+    rows = []
+    for lv in with_text:
+        for r in lv.results:
+            if not r.ok:
+                continue
+            code = extract_code(r.output)
+            ref = examples[r.example_index]["output"] if examples is not None else None
+            other = base_code.get(r.example_index) if lv is not base else None
+            paired = code is not None and other is not None
+            rows.append(
+                {
+                    "target": lv.target,
+                    "level": lv.label,
+                    "example_index": r.example_index,
+                    "finish_reason": r.finish_reason,
+                    "completion_tokens": r.completion_tokens,
+                    "has_code_block": code is not None,
+                    "parses": parses(code),
+                    "similarity_to_reference": (
+                        round(similarity(code, ref), 4) if code is not None and ref is not None else None
+                    ),
+                    "identical_to_lowest_load": code == other if paired else None,
+                    "similarity_to_lowest_load": round(similarity(code, other), 4) if paired else None,
+                }
+            )
+    return rows
+
+
+def output_checks(levels: list[Level], rows: list[dict]) -> list[Check]:
     """Per level: code block and parse rates, similarity to the reference, and to the lowest load."""
     with_text = [lv for lv in levels if any(r.output for r in lv.results)]
     if not with_text:
         return [Check(levels[0].target, "all", "outputs", "SKIP", "run did not save outputs")]
     base = with_text[0]
-    base_code = {r.example_index: extract_code(r.output) for r in base.results if r.ok}
-    base_parse = statistics.mean(parses(c) for c in base_code.values()) if base_code else 0.0
+
+    def of(lv: Level) -> list[dict]:
+        return [row for row in rows if row["target"] == lv.target and row["level"] == lv.label]
+
+    base_rows = of(base)
+    base_parse = statistics.mean(row["parses"] for row in base_rows) if base_rows else 0.0
     out = []
     for lv in with_text:
-        ok = [r for r in lv.results if r.ok]
-        codes = [extract_code(r.output) for r in ok]
-        has_block = statistics.mean(c is not None for c in codes) if codes else 0.0
-        parse_rate = statistics.mean(parses(c) for c in codes) if codes else 0.0
+        level_rows = of(lv)
+        has_block = statistics.mean(row["has_code_block"] for row in level_rows) if level_rows else 0.0
+        parse_rate = statistics.mean(row["parses"] for row in level_rows) if level_rows else 0.0
         detail = f"code block {has_block:.0%}, parses {parse_rate:.0%}"
-        if examples is not None:
-            sims = [
-                similarity(c, examples[r.example_index]["output"])
-                for r, c in zip(ok, codes, strict=True)
-                if c is not None
-            ]
-            if sims:
-                detail += f", similarity to reference {statistics.mean(sims):.2f}"
+        sims = [
+            row["similarity_to_reference"] for row in level_rows if row["similarity_to_reference"] is not None
+        ]
+        if sims:
+            detail += f", similarity to reference {statistics.mean(sims):.2f}"
         status = "PASS" if parse_rate >= base_parse - MAX_PARSE_RATE_DROP else "FAIL"
         out.append(Check(lv.target, lv.label, f"outputs vs {base.label}", status, detail))
         if lv is base:
             continue
-        pairs = [
-            (c, base_code[r.example_index])
-            for r, c in zip(ok, codes, strict=True)
-            if c is not None and base_code.get(r.example_index) is not None
-        ]
+        pairs = [row for row in level_rows if row["similarity_to_lowest_load"] is not None]
         if not pairs:
             out.append(Check(lv.target, lv.label, "same edit as lowest load", "SKIP", "no pairs"))
             continue
-        same = statistics.mean(a == b for a, b in pairs)
-        mean_sim = statistics.mean(similarity(a, b) for a, b in pairs)
+        same = statistics.mean(row["identical_to_lowest_load"] for row in pairs)
+        mean_sim = statistics.mean(row["similarity_to_lowest_load"] for row in pairs)
         out.append(
             Check(
                 lv.target,
@@ -374,6 +413,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-reference", action="store_true", help="skip similarity to reference edits")
     parser.add_argument("--out", type=Path, help="also write the report to this file")
     parser.add_argument(
+        "--save-scores",
+        type=Path,
+        help="write one CSV row per request with the output-check scores (no generated text)",
+    )
+    parser.add_argument(
         "--save-prometheus",
         type=Path,
         help="with --prometheus: write every Prometheus query and answer to this JSON file, "
@@ -390,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
 
     checks: list[Check] = []
     answers: list[dict] = []
+    scores: list[dict] = []
     client = httpx.Client(timeout=30) if args.prometheus else None
     try:
         for levels in targets:
@@ -402,7 +447,9 @@ def main(argv: list[str] | None = None) -> int:
                         checks.append(
                             Check(lv.target, lv.label, "client vs vLLM", "SKIP", f"Prometheus: {exc}")
                         )
-            checks += output_checks(levels, examples)
+            level_scores = output_scores(levels, examples)
+            scores += level_scores
+            checks += output_checks(levels, level_scores)
     finally:
         if client is not None:
             client.close()
@@ -411,6 +458,11 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
     if args.out:
         args.out.write_text(text)
+    if args.save_scores and scores:
+        with args.save_scores.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(scores[0]))
+            writer.writeheader()
+            writer.writerows(scores)
     if args.save_prometheus and args.prometheus:
         args.save_prometheus.write_text(
             json.dumps({"prometheus": args.prometheus, "answers": answers}, indent=2)
