@@ -103,7 +103,7 @@ The workflow runs these operations in order:
 6. Install the vLLM Helm chart and wait for readiness.
 7. Install the FastAPI gateway Helm chart and verify deployments/Services.
 
-**Note:** The combined startup workflow has completed end to end (cluster, L4 node, vLLM and gateway) on November 5, November 9 and November 30, 2026. It creates billable resources. A failed workflow **does not automatically roll back** infrastructure already created: inspect the run and run the destroy workflow if you are stopping.
+**Note:** The combined startup workflow has completed end to end (cluster, L4 node, vLLM and gateway) several times. It creates billable resources. A failed workflow **does not automatically roll back** infrastructure already created: inspect the run and run the destroy workflow if you are stopping.
 
 ### Individual workflows (alternative)
 
