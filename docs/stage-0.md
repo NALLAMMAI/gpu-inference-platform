@@ -85,7 +85,7 @@ All billable steps go through the GitHub Actions workflows.
    kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80
    ```
 
-5. Download the `instructcoder-benchmark-<run id>` artifact from the workflow run. Commit its `vllm/` and `gateway/` folders under `benchmarks/instructcoder/results/` and fill in the sections below.
+5. Download the `instructcoder-benchmark-<run id>-for-repo` artifact from the workflow run and commit its folder under `benchmarks/instructcoder/results/`. It is the same as the `instructcoder-benchmark-<run id>` artifact but without the generated text, which copies dataset code and can contain credential-like example strings. Then fill in the sections below.
 6. Shut down with **Terraform Destroy (GKE)** (`DESTROY_GKE`), or scale the GPU pool to 0. Pushgateway and Prometheus data go with the cluster; the artifact and committed files are the record.
 
 ## Observed

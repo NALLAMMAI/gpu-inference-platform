@@ -213,11 +213,27 @@ jobs:
           kill "$PF" || true
           cat "$RESULTS/validation.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$status"
-      - name: Archive JSON and CSV as GitHub artifact
+      - name: Archive JSON and CSV as GitHub artifact (full, with the generated text)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: instructcoder-benchmark-${{ github.run_id }}
           path: benchmarks/instructcoder/results/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Make a copy for the repository, without the generated text
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -d "$RESULTS" || { echo "No results to copy."; exit 0; }
+          # The edits copy dataset code (not published here; some contains credential-like
+          # example strings). Commit this copy; the full text stays in the artifact above.
+          python3 benchmarks/instructcoder/strip_outputs.py "$RESULTS" "for-repo/$RUN_ID"
+      - name: Archive the repository copy as a second artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: instructcoder-benchmark-${{ github.run_id }}-for-repo
+          path: for-repo/
           if-no-files-found: warn
           retention-days: 30
