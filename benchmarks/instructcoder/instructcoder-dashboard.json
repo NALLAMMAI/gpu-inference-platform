@@ -431,6 +431,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
+          "refId": "H",
+          "expr": "max by (target, concurrency) (instructcoder_steady_in_flight_mean{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
           "refId": "A",
           "expr": "max by (target, concurrency) (instructcoder_steady_requests{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
@@ -544,7 +556,8 @@
               "Value #D": "TPOT mean (ms)",
               "Value #E": "TPOT p95 (ms)",
               "Value #F": "Latency p50 (s)",
-              "Value #G": "Latency p95 (s)"
+              "Value #G": "Latency p95 (s)",
+              "Value #H": "Avg in flight (steady)"
             }
           }
         },
@@ -640,6 +653,18 @@
           },
           "refId": "C",
           "expr": "max by (target, rate) (instructcoder_max_in_flight{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "M",
+          "expr": "max by (target, rate) (instructcoder_steady_in_flight_mean{run_id=\"$run_id\",rate!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -792,7 +817,8 @@
               "Value #I": "Latency p50 (s)",
               "Value #J": "Latency p95 (s)",
               "Value #K": "Failed",
-              "Value #L": "Cut off at max_tokens"
+              "Value #L": "Cut off at max_tokens",
+              "Value #M": "Avg in flight (steady)"
             }
           }
         },
