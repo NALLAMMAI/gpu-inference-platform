@@ -1,12 +1,14 @@
 # Roadmap: bulk code editing with a self-hosted coder model
 
-Status as of **November 26, 2026**: planned. Nothing below has been run yet unless a stage's write-up says so.
+Status as of **December 1, 2026**: Stage 0 done; Stage 1 in progress. Nothing below has been run yet unless a stage's write-up says so.
 
 ## The customer problem
 
 A team has hundreds of Python files that all need the same kind of change, for example "add type hints", "replace deprecated API X with Y" or "add input validation". Doing it by hand is slow. Sending the whole codebase to a hosted model API may be too expensive, or not allowed by their data policy.
 
 The proposed solution is a coding model the team hosts itself, on its own GPUs. It applies the instruction to every file in an overnight batch, and the repository's tests check that each edit is correct. The project ends with a recommendation that compares this against a hosted batch API on cost, quality and turnaround time.
+
+The same model also serves interactive edits (one file, while a developer waits), where latency matters more than cost per file. Stages 1–2 measure and improve that; Stages 4 and 8 cover the overnight batch.
 
 ## Data
 
@@ -23,14 +25,16 @@ Each stage follows the same loop: push the system until something breaks or gets
 | Stage | Work | Question it answers | GPU |
 | --- | --- | --- | --- |
 | 0 | Replace `Qwen/Qwen3-0.6B` with `Qwen/Qwen2.5-Coder-7B-Instruct`; load-test with InstructCoder prompts | What changes when a real model nearly fills a 24 GB L4? | 1 × L4 |
-| 1 | Raise concurrency until latency targets fail; set an SLO (for example P95 TTFT) | How many concurrent requests can one L4 serve within the SLO? | 1 × L4 |
-| 2 | FP8 weights and KV cache, prefix caching, memory and batching settings | How much more capacity comes from configuration alone, and at what quality cost? | 1 × L4 |
+| 1 | Raise load until latency targets fail; SLO set to p95 TTFT ≤ 1 s and p95 time per output token ≤ 100 ms | How many requests per second can one L4 serve within the SLO, directly and through the gateway? | 1 × L4 |
+| 2 | Speed up each edit and fit more users: prompt-lookup speculative decoding, FP8 weights and KV cache, prefix caching, scheduler limits, diff output instead of whole files | How much lower can time per token and total edit time go on one L4, how much more load fits within the SLO, and at what quality cost? | 1 × L4 |
 | 3 | Try a 14B model; it does not fit in BF16 | 4-bit quantization on one GPU vs tensor parallelism across two | 1–2 × L4 |
-| 4 | Two vLLM replicas with KEDA autoscaling | Cold-start time, routing, and what scaling costs | 2 × L4 |
-| 5 | Replace request-by-request API calls with an offline batch job (Kubernetes Job, queue, resumable, spot nodes) | How much cheaper is batch per file, and how does it survive preemption? | 1 × L4 |
+| 4 | Replace request-by-request API calls with an offline batch job (Kubernetes Job, queue, resumable, spot nodes) | How much cheaper is batch per file, and how does it survive preemption? | 1 × L4 |
+| 5 | Two vLLM replicas with KEDA autoscaling, behind an existing LLM-aware router instead of the FastAPI gateway | Cold-start time, routing, and what scaling costs | 2 × L4 (needs GPU quota of 2) |
 | 6 | Run edits on real repositories, run their tests, score on EditEval | How good are the edits, measured by tests rather than by eye? | 1 × L4 |
 | 7 | Improve quality step by step: prompt, then more context, then a LoRA fine-tune on InstructCoder, then compare with a hosted batch API | When is fine-tuning worth it compared with prompting? | 1 × A100 (spot) |
 | 8 | Decision memo: cost per 1,000 files on L4, A100 and a hosted API, plus a demo | What should the customer actually do? | none |
+
+**Order.** Batch (Stage 4) comes before replicas and autoscaling (Stage 5) because the customer's job is an overnight batch: throughput and cost per file matter more than per-request latency, and a batch job calls vLLM directly, without a gateway. Replicas matter for an online service with uneven traffic, and need a GPU quota of 2, which the project doesn't have yet.
 
 ## Related
 
