@@ -112,11 +112,16 @@ def test_server_checks_agree_and_disagree(serve):
     # 600 requests at 4 req/s: a 145 s steady window, long enough for Prometheus.
     # Client: TTFT 200 ms, 80 ms per token, 4 req/s x 1 s = 4 in flight.
     level = _level(_results(n=600))
-    seen = []
+    seen, answers = [], []
     good = serve(_fake_prometheus({"time_to_first": 0.19, "per_output": 0.081, "num_requests": 4.1}, seen))
     with httpx.Client() as client:
-        checks = _by_name(validate.server_checks(level, client, good.url))
+        checks = _by_name(validate.server_checks(level, client, good.url, answers))
     assert {c.status for c in checks.values()} == {"PASS"}
+    # Every answer is kept, with its query and window, for checking later.
+    assert [a["value"] for a in answers] == [0.19, 0.081, 4.1]
+    assert {a["level"] for a in answers} == {"rate=4"}
+    assert answers[0]["window_end"] == level.run["started_at"] + level.summary["steady_to_s"]
+    assert "time_to_first_token" in answers[0]["query"]
     # Queried at the end of the steady window, over its length.
     s = level.summary
     assert seen[0][1] == level.run["started_at"] + s["steady_to_s"]
@@ -197,3 +202,21 @@ def test_a_few_cut_off_answers_are_a_note_and_many_fail():
     assert checks(200, 2).status == "FAIL"  # 1%
     assert checks(2000, 10).status == "NOTE"  # exactly 0.5%
     assert checks(2000, 11).status == "FAIL"
+
+
+def test_main_saves_the_prometheus_answers(tmp_path, serve):
+    from dataclasses import asdict
+
+    level = _level(_results(n=600))
+    folder = tmp_path / "run" / "vllm"
+    folder.mkdir(parents=True)
+    record = {"run": level.run, "summary": level.summary, "results": [asdict(r) for r in level.results]}
+    (folder / "rate-4.json").write_text(json.dumps(record))
+    prom = serve(_fake_prometheus({"time_to_first": 0.19, "per_output": 0.081, "num_requests": 4.1}, []))
+    saved = tmp_path / "validation-prometheus.json"
+
+    validate.main([str(tmp_path / "run"), "--prometheus", prom.url, "--save-prometheus", str(saved)])
+
+    data = json.loads(saved.read_text())
+    assert data["prometheus"] == prom.url
+    assert [a["value"] for a in data["answers"]] == [0.19, 0.081, 4.1]
