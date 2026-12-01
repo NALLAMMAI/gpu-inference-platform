@@ -49,7 +49,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "Results of one run (client-side, from load_test.py via the Pushgateway)",
+      "title": "Concurrency runs (client-side, from load_test.py via the Pushgateway)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -81,7 +81,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "max by (target, concurrency) (instructcoder_output_tokens_per_s{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_output_tokens_per_s{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -93,7 +93,7 @@
             "uid": "${datasource}"
           },
           "refId": "B",
-          "expr": "max by (target, concurrency) (instructcoder_requests_per_s{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_requests_per_s{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -105,7 +105,7 @@
             "uid": "${datasource}"
           },
           "refId": "C",
-          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p50{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p50{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -117,7 +117,7 @@
             "uid": "${datasource}"
           },
           "refId": "D",
-          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p95{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_ttft_ms_p95{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -129,7 +129,7 @@
             "uid": "${datasource}"
           },
           "refId": "E",
-          "expr": "max by (target, concurrency) (instructcoder_tpot_ms_mean{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_tpot_ms_mean{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -141,7 +141,7 @@
             "uid": "${datasource}"
           },
           "refId": "I",
-          "expr": "max by (target, concurrency) (instructcoder_latency_s_p50{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_latency_s_p50{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -153,7 +153,7 @@
             "uid": "${datasource}"
           },
           "refId": "F",
-          "expr": "max by (target, concurrency) (instructcoder_latency_s_p95{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_latency_s_p95{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -165,7 +165,7 @@
             "uid": "${datasource}"
           },
           "refId": "G",
-          "expr": "max by (target, concurrency) (instructcoder_failed{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_failed{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -177,7 +177,7 @@
             "uid": "${datasource}"
           },
           "refId": "H",
-          "expr": "max by (target, concurrency) (instructcoder_finish_length{run_id=\"$run_id\"})",
+          "expr": "max by (target, concurrency) (instructcoder_finish_length{run_id=\"$run_id\",concurrency!=\"\"})",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -277,7 +277,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "instructcoder_output_tokens_per_s{run_id=\"$run_id\"}",
+          "expr": "instructcoder_output_tokens_per_s{run_id=\"$run_id\",concurrency!=\"\"}",
           "legendFormat": "{{target}} c={{concurrency}}",
           "instant": true,
           "range": false
@@ -329,7 +329,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "instructcoder_ttft_ms_p50{run_id=\"$run_id\"}",
+          "expr": "instructcoder_ttft_ms_p50{run_id=\"$run_id\",concurrency!=\"\"}",
           "legendFormat": "{{target}} c={{concurrency}}",
           "instant": true,
           "range": false
@@ -381,7 +381,7 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "instructcoder_ttft_ms_p50{run_id=\"$run_id\",target=\"gateway\"} - ignoring(target) instructcoder_ttft_ms_p50{run_id=\"$run_id\",target=\"vllm\"}",
+          "expr": "instructcoder_ttft_ms_p50{run_id=\"$run_id\",concurrency!=\"\",target=\"gateway\"} - ignoring(target) instructcoder_ttft_ms_p50{run_id=\"$run_id\",concurrency!=\"\",target=\"vllm\"}",
           "legendFormat": "c={{concurrency}}",
           "instant": true,
           "range": false
@@ -411,6 +411,524 @@
       }
     },
     {
+      "id": 13,
+      "type": "table",
+      "title": "Concurrency runs, steady state (opening burst and drain left out)",
+      "description": "Only requests sent after each level's opening burst and finished before its last request was sent. Steady requests = how many that left; if it is 0 the level was too short and the other columns are empty. Runs made before steady_* existed show no data.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "max by (target, concurrency) (instructcoder_steady_requests{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "expr": "max by (target, concurrency) (instructcoder_steady_ttft_ms_p50{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "C",
+          "expr": "max by (target, concurrency) (instructcoder_steady_ttft_ms_p95{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "D",
+          "expr": "max by (target, concurrency) (instructcoder_steady_tpot_ms_mean{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "E",
+          "expr": "max by (target, concurrency) (instructcoder_steady_tpot_ms_p95{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "F",
+          "expr": "max by (target, concurrency) (instructcoder_steady_latency_s_p50{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "G",
+          "expr": "max by (target, concurrency) (instructcoder_steady_latency_s_p95{run_id=\"$run_id\",concurrency!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "run_id": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "endpoint": true,
+              "container": true
+            },
+            "indexByName": {
+              "target": 0,
+              "concurrency": 1
+            },
+            "renameByName": {
+              "target": "Target",
+              "concurrency": "Concurrency",
+              "Value #A": "Steady requests",
+              "Value #B": "TTFT p50 (ms)",
+              "Value #C": "TTFT p95 (ms)",
+              "Value #D": "TPOT mean (ms)",
+              "Value #E": "TPOT p95 (ms)",
+              "Value #F": "Latency p50 (s)",
+              "Value #G": "Latency p95 (s)"
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "Concurrency",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Concurrency"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Rate runs (open loop: requests arrive at random times, R per second on average)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "panels": []
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Rate runs, vLLM direct vs gateway",
+      "description": "One row per target and arrival rate. Achieved req/s should match the rate; if it is lower, requests are piling up. Max in flight = most requests running at once. Steady columns leave out the first --ramp-s seconds and the drain after the last request was sent.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 33
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "max by (target, rate) (instructcoder_requests_per_s{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "B",
+          "expr": "max by (target, rate) (instructcoder_output_tokens_per_s{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "C",
+          "expr": "max by (target, rate) (instructcoder_max_in_flight{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "D",
+          "expr": "max by (target, rate) (instructcoder_steady_requests{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "E",
+          "expr": "max by (target, rate) (instructcoder_steady_ttft_ms_p50{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "F",
+          "expr": "max by (target, rate) (instructcoder_steady_ttft_ms_p95{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "G",
+          "expr": "max by (target, rate) (instructcoder_steady_tpot_ms_mean{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "H",
+          "expr": "max by (target, rate) (instructcoder_steady_tpot_ms_p95{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "I",
+          "expr": "max by (target, rate) (instructcoder_steady_latency_s_p50{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "J",
+          "expr": "max by (target, rate) (instructcoder_steady_latency_s_p95{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "K",
+          "expr": "max by (target, rate) (instructcoder_failed{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "L",
+          "expr": "max by (target, rate) (instructcoder_finish_length{run_id=\"$run_id\",rate!=\"\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true,
+              "instance": true,
+              "run_id": true,
+              "namespace": true,
+              "pod": true,
+              "service": true,
+              "endpoint": true,
+              "container": true
+            },
+            "indexByName": {
+              "target": 0,
+              "rate": 1
+            },
+            "renameByName": {
+              "target": "Target",
+              "rate": "Rate (req/s)",
+              "Value #A": "Achieved req/s",
+              "Value #B": "Output tok/s",
+              "Value #C": "Max in flight",
+              "Value #D": "Steady requests",
+              "Value #E": "TTFT p50 (ms)",
+              "Value #F": "TTFT p95 (ms)",
+              "Value #G": "TPOT mean (ms)",
+              "Value #H": "TPOT p95 (ms)",
+              "Value #I": "Latency p50 (s)",
+              "Value #J": "Latency p95 (s)",
+              "Value #K": "Failed",
+              "Value #L": "Cut off at max_tokens"
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "Rate (req/s)",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Rate (req/s)"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 16,
+      "type": "bargauge",
+      "title": "Rate runs: steady TTFT p95 (ms)",
+      "description": "Time to first token, 95th percentile, in steady state, per arrival rate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 43
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "instructcoder_steady_ttft_ms_p95{run_id=\"$run_id\",rate!=\"\"}",
+          "legendFormat": "{{target}} r={{rate}}"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 17,
+      "type": "bargauge",
+      "title": "Rate runs: steady time per output token p95 (ms)",
+      "description": "Decode time per token after the first, 95th percentile, in steady state, per arrival rate.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 43
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "instructcoder_steady_tpot_ms_p95{run_id=\"$run_id\",rate!=\"\"}",
+          "legendFormat": "{{target}} r={{rate}}"
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
       "id": 6,
       "type": "row",
       "title": "Live during the run (server-side, scraped by Prometheus; set the time range to the run)",
@@ -419,7 +937,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 53
       },
       "panels": []
     },
@@ -436,7 +954,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 24
+        "y": 54
       },
       "targets": [
         {
@@ -487,7 +1005,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 24
+        "y": 54
       },
       "targets": [
         {
@@ -535,7 +1053,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 24
+        "y": 54
       },
       "targets": [
         {
@@ -583,7 +1101,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 32
+        "y": 62
       },
       "targets": [
         {
@@ -630,7 +1148,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 32
+        "y": 62
       },
       "targets": [
         {
@@ -678,7 +1196,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 32
+        "y": 62
       },
       "targets": [
         {
