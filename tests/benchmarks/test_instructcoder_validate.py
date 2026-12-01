@@ -1,0 +1,184 @@
+"""Tests for benchmarks/instructcoder/validate.py on hand-built results, a fake Prometheus
+and a real (tiny) load-test run against the fake vLLM."""
+
+import asyncio
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+
+ROOT = Path(__file__).resolve().parents[2] / "benchmarks" / "instructcoder"
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+load_test = _load("load_test")
+validate = _load("validate")
+
+GOOD = "```python\ndef add(a, b):\n    return a + b\n```"
+BROKEN = "```python\ndef add(a, b)\n    return a +\n```"
+
+
+def _results(n=200, rate=4.0, lag=0.0, latency=1.0, ttft=0.2, outputs=None):
+    """n requests sent every 1/rate s (plus lag), each taking `latency` s with 11 tokens."""
+    out = []
+    for k in range(n):
+        planned = k / rate
+        out.append(
+            load_test.Result(
+                example_index=k,
+                ok=True,
+                status=200,
+                error=None,
+                ttft_s=ttft,
+                latency_s=latency,
+                prompt_tokens=100,
+                completion_tokens=11,
+                finish_reason="stop",
+                output=outputs[k] if outputs else None,
+                sent_s=planned + lag,
+                planned_s=planned,
+            )
+        )
+    return out
+
+
+def _level(results, rate=4.0, started_at=1_000_000.0, ramp_s=5.0, target="vllm"):
+    wall = max(r.sent_s + r.latency_s for r in results)
+    summary = load_test.summarize(("rate", rate), results, wall, ramp_s)
+    run = {"target": target, "started_at": started_at}
+    return validate.Level(target, f"rate={rate:g}", rate, run, summary, results)
+
+
+def _by_name(checks):
+    return {c.name: c for c in checks}
+
+
+def test_measurement_checks_pass_for_an_on_time_steady_run():
+    checks = _by_name(validate.measurement_checks(_level(_results())))
+    assert {name: c.status for name, c in checks.items()} == {
+        "requests succeeded": "PASS",
+        "none cut off at max_tokens": "PASS",
+        "steady sample size": "PASS",
+        "client sent on time": "PASS",
+        "requests did not pile up": "PASS",
+    }
+
+
+def test_late_sender_fails():
+    checks = _by_name(validate.measurement_checks(_level(_results(lag=0.3))))
+    assert checks["client sent on time"].status == "FAIL"
+    assert "300.0 ms" in checks["client sent on time"].detail
+
+
+def test_growing_latency_is_noted_as_pile_up():
+    results = _results()
+    for k, r in enumerate(results):
+        r.latency_s = 0.5 + k * 0.05  # each request waits longer than the last: a queue
+    checks = _by_name(validate.measurement_checks(_level(results)))
+    assert checks["requests did not pile up"].status == "NOTE"
+
+
+def test_short_level_fails_the_sample_size_check():
+    checks = _by_name(validate.measurement_checks(_level(_results(n=40))))
+    assert checks["steady sample size"].status == "FAIL"
+
+
+def _fake_prometheus(values: dict, seen: list):
+    """Answers each query with the value of the first key it contains."""
+    app = FastAPI()
+
+    @app.get("/api/v1/query")
+    async def query(request: Request):
+        q = request.query_params["query"]
+        seen.append((q, float(request.query_params["time"])))
+        value = next(v for k, v in values.items() if k in q)
+        return {"status": "success", "data": {"resultType": "vector", "result": [{"value": [0, str(value)]}]}}
+
+    return app
+
+
+def test_server_checks_agree_and_disagree(serve):
+    import httpx
+
+    # 600 requests at 4 req/s: a 145 s steady window, long enough for Prometheus.
+    # Client: TTFT 200 ms, 80 ms per token, 4 req/s x 1 s = 4 in flight.
+    level = _level(_results(n=600))
+    seen = []
+    good = serve(_fake_prometheus({"time_to_first": 0.19, "per_output": 0.081, "num_requests": 4.1}, seen))
+    with httpx.Client() as client:
+        checks = _by_name(validate.server_checks(level, client, good.url))
+    assert {c.status for c in checks.values()} == {"PASS"}
+    # Queried at the end of the steady window, over its length.
+    s = level.summary
+    assert seen[0][1] == level.run["started_at"] + s["steady_to_s"]
+    assert f"[{round(s['steady_to_s'] - s['steady_from_s'])}s]" in seen[0][0]
+
+    bad = serve(_fake_prometheus({"time_to_first": 0.5, "per_output": 0.05, "num_requests": 9.0}, []))
+    with httpx.Client() as client:
+        checks = _by_name(validate.server_checks(level, client, bad.url))
+    # Client TTFT below the server's, TPOT 60% off, and half the requests in flight: all wrong.
+    assert {c.status for c in checks.values()} == {"FAIL"}
+
+
+def test_server_checks_skip_a_run_without_a_start_time():
+    level = _level(_results())
+    level.run.pop("started_at")
+    assert [c.status for c in validate.server_checks(level, None, "http://unused")] == ["SKIP"]
+
+
+def test_output_checks_catch_broken_code_under_load():
+    n = 10
+    low = _level(_results(n=n, rate=2.0, outputs=[GOOD] * n), rate=2.0)
+    high = _level(_results(n=n, rate=5.0, outputs=[BROKEN] * 5 + [GOOD] * 5), rate=5.0)
+    examples = [{"output": "def add(a, b):\n    return a + b\n"}] * n
+    checks = validate.output_checks([low, high], examples)
+    by = {(c.level, c.name): c for c in checks}
+    assert by[("rate=2", "outputs vs rate=2")].status == "PASS"
+    assert "parses 100%" in by[("rate=2", "outputs vs rate=2")].detail
+    assert by[("rate=5", "outputs vs rate=2")].status == "FAIL"  # parse rate fell from 100% to 50%
+    same = by[("rate=5", "same edit as rate=2")]
+    assert same.status == "PASS" and "identical 50%" in same.detail  # broken edits are still similar
+
+
+def test_output_checks_skip_without_outputs():
+    assert [c.status for c in validate.output_checks([_level(_results())], None)] == ["SKIP"]
+
+
+def test_end_to_end_on_a_tiny_rate_run(tmp_path, fake_vllm_server, fast_vllm):
+    data = tmp_path / "valid.json"
+    data.write_text(
+        json.dumps([{"instruction": "Edit.", "input": f"x = {i}", "output": ""} for i in range(8)])
+    )
+    args = load_test.parse_args(
+        [
+            "--data-cache", str(data),
+            "--out", str(tmp_path / "run" / "vllm"),
+            "--url", fake_vllm_server.url,
+            "--rate", "40",
+            "--num-requests", "8",
+            "--max-tokens", "4",
+            "--ramp-s", "0",
+            "--save-outputs",
+            "--target", "vllm",
+        ]
+    )  # fmt: skip
+    assert asyncio.run(load_test.main_async(args)) == 0
+    record = json.loads((tmp_path / "run" / "vllm" / "rate-40.json").read_text())
+    assert all(r["planned_s"] is not None for r in record["results"])
+    assert record["run"]["started_at"] > 0
+
+    report = tmp_path / "validation.md"
+    # 8 requests are too few for a p95, so the run is reported as failed.
+    assert validate.main([str(tmp_path / "run"), "--data-cache", str(data), "--out", str(report)]) == 1
+    text = report.read_text()
+    assert "| vllm | rate=40 | client sent on time |" in text
+    assert "| vllm | rate=40 | steady sample size | FAIL |" in text

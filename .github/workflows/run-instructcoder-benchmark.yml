@@ -37,6 +37,11 @@ on:
           - vllm,gateway
           - vllm
           - gateway
+      save_outputs:
+        description: "Save the generated text (about 2 MB per run) so validate.py can check the edits"
+        required: false
+        default: true
+        type: boolean
       num_requests:
         description: "Requests per level"
         required: false
@@ -70,6 +75,7 @@ jobs:
       RATE: ${{ inputs.rate }}
       DURATION_S: ${{ inputs.duration_s }}
       TARGETS: ${{ inputs.targets }}
+      SAVE_OUTPUTS: ${{ inputs.save_outputs }}
       NUM_REQUESTS: ${{ inputs.num_requests }}
       COOLDOWN: ${{ inputs.cooldown }}
     steps:
@@ -159,6 +165,7 @@ jobs:
           # Open loop (--rate) when rates are given, otherwise closed loop (--concurrency).
           if [[ -n "$RATE" ]]; then LOAD=(--rate "$RATE"); else LOAD=(--concurrency "$CONCURRENCY"); fi
           if [[ -n "$DURATION_S" ]]; then LOAD+=(--duration-s "$DURATION_S"); fi
+          if [[ "$SAVE_OUTPUTS" == true ]]; then LOAD+=(--save-outputs); fi
           echo "Load: ${LOAD[*]}"
 
           status=0
@@ -185,6 +192,26 @@ jobs:
             if [[ "$target" == vllm && "$TARGETS" == *gateway* ]]; then sleep "$COOLDOWN"; fi
           done
           kubectl exec -n default "$POD" -- rm -rf "$REMOTE" || true
+          exit "$status"
+      - uses: actions/setup-python@v5
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.12"
+      - name: Validate the results (measurement and output checks)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          test -d "$RESULTS" || { echo "No results to validate."; exit 0; }
+          python3 -m pip install --disable-pip-version-check --quiet httpx==0.28.1
+          # Read-only access to Prometheus, to compare the client's numbers with vLLM's own.
+          kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090 >/dev/null 2>&1 &
+          PF=$!
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:9090/-/ready >/dev/null && break; sleep 1; done
+          status=0
+          python3 benchmarks/instructcoder/validate.py "$RESULTS" \
+            --prometheus http://127.0.0.1:9090 --out "$RESULTS/validation.md" || status=$?
+          kill "$PF" || true
+          cat "$RESULTS/validation.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$status"
       - name: Archive JSON and CSV as GitHub artifact
         if: always()

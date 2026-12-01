@@ -103,6 +103,8 @@ class Result:
     output: str | None = None
     # Seconds from the start of the level until the request was sent.
     sent_s: float | None = None
+    # With --rate: when it was due to be sent; sent_s - planned_s is how late the client was.
+    planned_s: float | None = None
 
 
 def load_examples(cache: Path) -> list[dict]:
@@ -240,16 +242,22 @@ def tpot_ms(r: Result) -> float | None:
     return (r.latency_s - r.ttft_s) * 1000 / (r.completion_tokens - 1)
 
 
+def steady_window(results: list[Result], ramp_s: float) -> tuple[float, float] | None:
+    """(start, end) in seconds from the level's start: after the start-up phase, until the last send."""
+    sent = [r.sent_s for r in results if r.sent_s is not None]
+    if not sent or ramp_s >= max(sent):
+        return None
+    return ramp_s, max(sent)
+
+
 def steady(results: list[Result], ramp_s: float) -> list[Result]:
     """Requests sent at or after ramp_s that finished before the last request was sent."""
-    sent = [r.sent_s for r in results if r.sent_s is not None]
-    if not sent:
+    window = steady_window(results, ramp_s)
+    if window is None:
         return []
-    last_sent = max(sent)
+    start, end = window
     return [
-        r
-        for r in results
-        if r.sent_s is not None and r.sent_s >= ramp_s and r.sent_s + r.latency_s <= last_sent
+        r for r in results if r.sent_s is not None and r.sent_s >= start and r.sent_s + r.latency_s <= end
     ]
 
 
@@ -294,6 +302,10 @@ def summarize(
     def mean(values: list[float]) -> float | None:
         return round(statistics.mean(values), 2) if values else None
 
+    lag_ms = [
+        (r.sent_s - r.planned_s) * 1000 for r in results if r.sent_s is not None and r.planned_s is not None
+    ]
+    window = steady_window(results, ramp_s)
     finish_reasons = Counter(r.finish_reason for r in ok)
     name, value = level
     return {
@@ -318,6 +330,12 @@ def summarize(
         "finish_length": finish_reasons.get("length", 0),
         # Most requests running at the same moment, as seen by the client.
         "max_in_flight": max_in_flight(results),
+        # With --rate: how late requests were sent compared with their planned arrival time.
+        "send_lag_ms_p95": stat(lag_ms, 95),
+        "send_lag_ms_max": round(max(lag_ms), 2) if lag_ms else None,
+        # The steady window, in seconds from the start of the level.
+        "steady_from_s": round(window[0], 3) if window else None,
+        "steady_to_s": round(window[1], 3) if window else None,
         "steady_requests": len(steady_ok),
         "steady_ttft_ms_p50": stat(steady_ttft_ms, 50),
         "steady_ttft_ms_p95": stat(steady_ttft_ms, 95),
@@ -420,6 +438,8 @@ async def run_rate_level(
 
     schedule = arrival_times(len(batch), rate, args.seed)
     results = await asyncio.gather(*(at(w, i, ex) for w, (i, ex) in zip(schedule, batch, strict=True)))
+    for result, planned in zip(results, schedule, strict=True):
+        result.planned_s = planned
     return summarize(("rate", rate), results, time.perf_counter() - start, args.ramp_s), results
 
 
@@ -476,6 +496,8 @@ async def main_async(args: argparse.Namespace) -> int:
                 (sample[k % len(sample)], examples[sample[k % len(sample)]])
                 for k in range(requests_at(level))
             ]
+            # Wall-clock start of the level, to line results up with Prometheus.
+            started_at = time.time()
             if mode == "rate":
                 level_salt = salt(f"r{level:g}")
                 summary, results = await run_rate_level(client, url, model, level, batch, args, level_salt)
@@ -496,6 +518,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 "max_tokens": args.max_tokens,
                 "temperature": args.temperature,
                 "ramp_s": args.ramp_s if mode == "rate" else None,
+                "started_at": round(started_at, 3),
                 "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             record = {"run": run_info, "summary": summary, "results": [asdict(r) for r in results]}

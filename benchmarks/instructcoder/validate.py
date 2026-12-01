@@ -1,0 +1,390 @@
+"""Check that an InstructCoder load-test run measured what it claims, and that the outputs hold up.
+
+    uv run python benchmarks/instructcoder/validate.py benchmarks/instructcoder/results/<run> \\
+        [--prometheus http://127.0.0.1:9090] [--out <run>/validation.md]
+
+RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json files), or a
+folder of such folders (one per target, as the benchmark workflow writes them).
+
+Measurement checks, per level:
+- every request succeeded, and none was cut off at max_tokens;
+- the steady window holds enough requests for a p95;
+- with --rate: the client sent requests on time (it shares CPUs with vLLM, and a late
+  sender makes the server look better than it is);
+- with --rate: whether requests piled up during the level (a note, not a failure: it
+  means the rate is above what the server can sustain).
+
+With --prometheus, over each level's steady window:
+- vLLM's own mean TTFT and time per output token agree with the client's. The client
+  should see slightly more (network, the gateway, streaming), never less;
+- the average number of requests in flight agrees with vLLM's running + waiting.
+
+Output checks, when the run saved the generated text (load_test.py --save-outputs):
+- share of replies with a python code block, and share whose code parses;
+- similarity to InstructCoder's reference edit (a rough signal, not correctness);
+- the same request gives (nearly) the same edit at every load level. The levels send
+  the same requests at temperature 0, so a change means load affects the output.
+
+Prints a Markdown report and exits 1 if any check FAILs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import difflib
+import json
+import re
+import statistics
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import load_test  # noqa: E402
+
+# Thresholds. Loose enough for one noisy run, tight enough to catch a broken one.
+MIN_STEADY_REQUESTS = 100
+MAX_SEND_LAG_P95_MS = 100.0
+PILE_UP_RATIO = 1.5  # second half of the window vs first half, average requests in flight
+MAX_CLIENT_OVER_SERVER_TTFT_MS = 150.0
+CLIENT_UNDER_SERVER_TOLERANCE = 0.9  # client may read at most 10% below the server
+TPOT_TOLERANCE = 0.15
+IN_FLIGHT_TOLERANCE = 0.15
+MIN_PROMETHEUS_WINDOW_S = 120.0  # Prometheus scrapes every 15 s; shorter windows are too coarse
+MAX_PARSE_RATE_DROP = 0.02
+MIN_CONSISTENCY = 0.9
+
+CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
+
+
+@dataclass
+class Check:
+    target: str
+    level: str
+    name: str
+    status: str  # PASS, FAIL, NOTE or SKIP
+    detail: str
+
+
+@dataclass
+class Level:
+    target: str
+    label: str  # e.g. concurrency=16 or rate=3.5
+    load: float  # the concurrency or rate, for ordering
+    run: dict
+    summary: dict
+    results: list[load_test.Result]
+
+
+def load_levels(folder: Path) -> list[Level]:
+    files = sorted(folder.glob("concurrency-*.json")) + sorted(folder.glob("rate-*.json"))
+    levels = []
+    for f in files:
+        record = json.loads(f.read_text())
+        name, value = load_test.level_label(record["summary"])
+        results = [load_test.Result(**r) for r in record["results"]]
+        levels.append(
+            Level(
+                record["run"].get("target", folder.name),
+                f"{name}={value}",
+                float(value),
+                record["run"],
+                record["summary"],
+                results,
+            )
+        )
+    return sorted(levels, key=lambda lv: lv.load)
+
+
+def find_targets(results_dir: Path) -> list[list[Level]]:
+    if any(results_dir.glob("*.json")):
+        return [load_levels(results_dir)]
+    return [lv for d in sorted(p for p in results_dir.iterdir() if p.is_dir()) if (lv := load_levels(d))]
+
+
+def time_avg_in_flight(results: list[load_test.Result], start: float, end: float) -> float:
+    """Average number of requests running between start and end (seconds from the level's start)."""
+    total = 0.0
+    for r in results:
+        if r.sent_s is None:
+            continue
+        overlap = min(end, r.sent_s + r.latency_s) - max(start, r.sent_s)
+        total += max(0.0, overlap)
+    return total / (end - start)
+
+
+def measurement_checks(lv: Level) -> list[Check]:
+    s, out = lv.summary, []
+
+    def add(name: str, status: str, detail: str) -> None:
+        out.append(Check(lv.target, lv.label, name, status, detail))
+
+    add(
+        "requests succeeded",
+        "PASS" if s["failed"] == 0 else "FAIL",
+        f"{s['succeeded']}/{s['requests']}",
+    )
+    add(
+        "none cut off at max_tokens",
+        "PASS" if s["finish_length"] == 0 else "FAIL",
+        f"{s['finish_length']} cut off",
+    )
+    steady_n = s.get("steady_requests")
+    if steady_n is None:
+        add("steady sample size", "SKIP", "run predates steady_* statistics")
+    else:
+        add(
+            "steady sample size",
+            "PASS" if steady_n >= MIN_STEADY_REQUESTS else "FAIL",
+            f"{steady_n} requests (need {MIN_STEADY_REQUESTS} for a usable p95)",
+        )
+    if lv.label.startswith("rate="):
+        lag = s.get("send_lag_ms_p95")
+        if lag is None:
+            add("client sent on time", "SKIP", "no planned send times recorded")
+        else:
+            add(
+                "client sent on time",
+                "PASS" if lag <= MAX_SEND_LAG_P95_MS else "FAIL",
+                f"send lag p95 {lag:.1f} ms, max {s['send_lag_ms_max']:.1f} ms",
+            )
+        start, end = s.get("steady_from_s"), s.get("steady_to_s")
+        if start is not None and end is not None:
+            mid = (start + end) / 2
+            first = time_avg_in_flight(lv.results, start, mid)
+            second = time_avg_in_flight(lv.results, mid, end)
+            piling = first > 0 and second / first > PILE_UP_RATIO
+            add(
+                "requests did not pile up",
+                "NOTE" if piling else "PASS",
+                f"average in flight {first:.1f} in the first half, {second:.1f} in the second"
+                + ("; the rate is above what the server sustains" if piling else ""),
+            )
+    return out
+
+
+def prometheus_scalar(client: httpx.Client, base: str, query: str, at: float) -> float | None:
+    response = client.get(f"{base.rstrip('/')}/api/v1/query", params={"query": query, "time": at})
+    response.raise_for_status()
+    result = response.json()["data"]["result"]
+    if not result:
+        return None
+    value = float(result[0]["value"][1])
+    return None if value != value else value  # NaN when nothing was counted
+
+
+def server_checks(lv: Level, client: httpx.Client, base: str) -> list[Check]:
+    s = lv.summary
+
+    def check(name: str, status: str, detail: str) -> Check:
+        return Check(lv.target, lv.label, name, status, detail)
+
+    start, end, started_at = s.get("steady_from_s"), s.get("steady_to_s"), lv.run.get("started_at")
+    if start is None or end is None or started_at is None:
+        return [check("client vs vLLM", "SKIP", "no steady window or start time recorded")]
+    window = end - start
+    if window < MIN_PROMETHEUS_WINDOW_S:
+        return [check("client vs vLLM", "SKIP", f"steady window {window:.0f} s is too short")]
+    at, w = started_at + end, f"{round(window)}s"
+    job = '{job="learning-vllm"}'
+
+    def mean_of(histogram: str) -> float | None:
+        return prometheus_scalar(
+            client,
+            base,
+            f"sum(increase({histogram}_sum{job}[{w}])) / sum(increase({histogram}_count{job}[{w}]))",
+            at,
+        )
+
+    steady = load_test.steady(lv.results, start)
+    steady_ok = [r for r in steady if r.ok]
+    client_ttft = [r.ttft_s for r in steady_ok if r.ttft_s is not None]
+    client_tpot = [t / 1000 for t in map(load_test.tpot_ms, steady_ok) if t is not None]
+    out = []
+
+    server_ttft = mean_of("vllm:time_to_first_token_seconds")
+    if server_ttft is None or not client_ttft:
+        out.append(check("TTFT: client vs vLLM", "SKIP", "no data in the window"))
+    else:
+        c = statistics.mean(client_ttft)
+        ok = c >= server_ttft * CLIENT_UNDER_SERVER_TOLERANCE and (c - server_ttft) * 1000 <= (
+            MAX_CLIENT_OVER_SERVER_TTFT_MS
+        )
+        out.append(
+            check(
+                "TTFT: client vs vLLM",
+                "PASS" if ok else "FAIL",
+                f"mean {c * 1000:.0f} ms client, {server_ttft * 1000:.0f} ms vLLM",
+            )
+        )
+
+    server_tpot = mean_of("vllm:request_time_per_output_token_seconds")
+    if server_tpot is None or not client_tpot:
+        out.append(check("time per token: client vs vLLM", "SKIP", "no data in the window"))
+    else:
+        c = statistics.mean(client_tpot)
+        ok = abs(c - server_tpot) <= TPOT_TOLERANCE * server_tpot
+        out.append(
+            check(
+                "time per token: client vs vLLM",
+                "PASS" if ok else "FAIL",
+                f"mean {c * 1000:.1f} ms client, {server_tpot * 1000:.1f} ms vLLM",
+            )
+        )
+
+    server_in_flight = prometheus_scalar(
+        client,
+        base,
+        f"avg_over_time((sum(vllm:num_requests_running{job})"
+        f" + sum(vllm:num_requests_waiting{job}))[{w}:15s])",
+        at,
+    )
+    if server_in_flight is None:
+        out.append(check("requests in flight: client vs vLLM", "SKIP", "no data in the window"))
+    else:
+        c = time_avg_in_flight(lv.results, start, end)
+        ok = abs(c - server_in_flight) <= IN_FLIGHT_TOLERANCE * max(server_in_flight, 1.0)
+        out.append(
+            check(
+                "requests in flight: client vs vLLM",
+                "PASS" if ok else "FAIL",
+                f"average {c:.1f} client, {server_in_flight:.1f} vLLM (running + waiting)",
+            )
+        )
+    return out
+
+
+def extract_code(text: str | None) -> str | None:
+    if not text:
+        return None
+    match = CODE_BLOCK.search(text)
+    return match.group(1) if match else None
+
+
+def parses(code: str | None) -> bool:
+    if code is None:
+        return False
+    try:
+        ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
+def similarity(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+
+def output_checks(levels: list[Level], examples: list[dict] | None) -> list[Check]:
+    """Per level: code block and parse rates, similarity to the reference, and to the lowest load."""
+    with_text = [lv for lv in levels if any(r.output for r in lv.results)]
+    if not with_text:
+        return [Check(levels[0].target, "all", "outputs", "SKIP", "run did not save outputs")]
+    base = with_text[0]
+    base_code = {r.example_index: extract_code(r.output) for r in base.results if r.ok}
+    base_parse = statistics.mean(parses(c) for c in base_code.values()) if base_code else 0.0
+    out = []
+    for lv in with_text:
+        ok = [r for r in lv.results if r.ok]
+        codes = [extract_code(r.output) for r in ok]
+        has_block = statistics.mean(c is not None for c in codes) if codes else 0.0
+        parse_rate = statistics.mean(parses(c) for c in codes) if codes else 0.0
+        detail = f"code block {has_block:.0%}, parses {parse_rate:.0%}"
+        if examples is not None:
+            sims = [
+                similarity(c, examples[r.example_index]["output"])
+                for r, c in zip(ok, codes, strict=True)
+                if c is not None
+            ]
+            if sims:
+                detail += f", similarity to reference {statistics.mean(sims):.2f}"
+        status = "PASS" if parse_rate >= base_parse - MAX_PARSE_RATE_DROP else "FAIL"
+        out.append(Check(lv.target, lv.label, f"outputs vs {base.label}", status, detail))
+        if lv is base:
+            continue
+        pairs = [
+            (c, base_code[r.example_index])
+            for r, c in zip(ok, codes, strict=True)
+            if c is not None and base_code.get(r.example_index) is not None
+        ]
+        if not pairs:
+            out.append(Check(lv.target, lv.label, "same edit as lowest load", "SKIP", "no pairs"))
+            continue
+        same = statistics.mean(a == b for a, b in pairs)
+        mean_sim = statistics.mean(similarity(a, b) for a, b in pairs)
+        out.append(
+            Check(
+                lv.target,
+                lv.label,
+                f"same edit as {base.label}",
+                "PASS" if mean_sim >= MIN_CONSISTENCY else "FAIL",
+                f"identical {same:.0%}, mean similarity {mean_sim:.3f} over {len(pairs)} requests",
+            )
+        )
+    return out
+
+
+def report(checks: list[Check], results_dir: Path) -> str:
+    count = {s: sum(c.status == s for c in checks) for s in ("FAIL", "NOTE", "SKIP", "PASS")}
+    failed = count["FAIL"]
+    lines = [
+        f"## Validation of `{results_dir.name}`",
+        "",
+        f"**{'FAILED' if failed else 'PASSED'}**: {failed} failed, "
+        f"{count['NOTE']} notes, {count['SKIP']} skipped, {count['PASS']} passed.",
+        "",
+        "| Target | Level | Check | Result | Detail |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    lines += [f"| {c.target} | {c.level} | {c.name} | {c.status} | {c.detail} |" for c in checks]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("results", type=Path, help="results folder of one run")
+    parser.add_argument("--prometheus", help="Prometheus base URL, e.g. http://127.0.0.1:9090")
+    parser.add_argument("--data-cache", type=Path, default=load_test.DEFAULT_CACHE)
+    parser.add_argument("--no-reference", action="store_true", help="skip similarity to reference edits")
+    parser.add_argument("--out", type=Path, help="also write the report to this file")
+    args = parser.parse_args(argv)
+
+    targets = find_targets(args.results)
+    if not targets:
+        raise SystemExit(f"No concurrency-*.json or rate-*.json files under {args.results}")
+    examples = None
+    if not args.no_reference and any(r.output for lvs in targets for lv in lvs for r in lv.results):
+        examples = load_test.load_examples(args.data_cache)
+
+    checks: list[Check] = []
+    client = httpx.Client(timeout=30) if args.prometheus else None
+    try:
+        for levels in targets:
+            for lv in levels:
+                checks += measurement_checks(lv)
+                if client is not None:
+                    try:
+                        checks += server_checks(lv, client, args.prometheus)
+                    except httpx.HTTPError as exc:
+                        checks.append(
+                            Check(lv.target, lv.label, "client vs vLLM", "SKIP", f"Prometheus: {exc}")
+                        )
+            checks += output_checks(levels, examples)
+    finally:
+        if client is not None:
+            client.close()
+
+    text = report(checks, args.results)
+    print(text)
+    if args.out:
+        args.out.write_text(text)
+    return 1 if any(c.status == "FAIL" for c in checks) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
