@@ -77,6 +77,7 @@ The GPU pool can exist with **zero worker nodes**. CPU-only infrastructure still
 | [`dev/`](dev/), [`Makefile`](Makefile), [`pyproject.toml`](pyproject.toml) | Local development without a GPU: fake vLLM server, `make check` / `make run-gateway`, Python deps via uv |
 | [`.github/workflows/`](.github/workflows/) | Validation, provision, scale, deploy, destroy, and combined startup workflows |
 | [`docs/stage-0.md`](docs/stage-0.md) | Stage 0 write-up: switching to a 7B code model, predictions, run steps |
+| [`docs/stage-1.md`](docs/stage-1.md) | Stage 1 write-up (in progress): latency SLO, requests per second one L4 serves within it |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Staged plan: bulk code editing with a self-hosted coder model, from one GPU to batch jobs and fine-tuning |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | Guide for AI coding agents: architecture, safety rules for billable resources, local checks, conventions |
 | [`.claude/`](.claude/) | Claude Code permission rules, hooks that block destructive cloud commands and auto-format Python, local dev server definitions |

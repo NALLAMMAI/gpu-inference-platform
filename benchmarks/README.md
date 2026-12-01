@@ -232,6 +232,10 @@ Run 2, vLLM direct vs through the gateway (all 256 requests succeeded at every l
 
 The gateway costs no measurable throughput. The TTFT p50 gap at 128 is most likely queueing variation in a single trial (p95: 5,811 vs 6,293 ms). Run 1 measured lower throughput at concurrency 16–32 because 64 requests per level is too few at high concurrency. Analysis: [Stage 0](../docs/stage-0.md).
 
+## InstructCoder rate sweep (Stage 1) — December 1, 2026
+
+Run A sent InstructCoder edits at 3, 3.5, 4, 4.5 and 5 requests/s (open loop, 10 minutes each, vLLM direct, single trial). One L4 met the Stage 1 SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms) up to about 4 req/s. Results: [`instructcoder/results/ic-l4-46580939598/`](instructcoder/results/ic-l4-46580939598/); [Grafana snapshot](https://snapshots.raintank.io/dashboard/snapshot/mKcZfKdwqBILpjT2gVS07kZmdnvNzqCL); analysis in [Stage 1](../docs/stage-1.md).
+
 ## Interpretation and limitations
 
 Throughput increased with concurrency in these initial runs, consistent with overlapping work and possible continuous batching. A separate staggered-arrival experiment observed dynamic request admission via the vLLM running-request gauge, but exact token-level GPU batch composition and static-batching comparative speedup were **not measured**. Since all original prompts were identical, cache reuse may influence results if prefix caching was enabled. No repeated trials, warm-up standardization, token-length matching, GPU utilization measurements, streaming TTFT, p95 latency, or GPU-only timings were collected. The script currently uses non-streaming responses.
