@@ -17,7 +17,8 @@ Measurement checks, per level:
 - with --rate: whether requests piled up during the level (a note, not a failure: it
   means the rate is above what the server can sustain).
 
-With --prometheus, over each level's steady window:
+With --prometheus, over each level's steady window (--save-prometheus keeps the queries and
+answers, so they can be checked after the cluster and its Prometheus are gone):
 - vLLM's own mean TTFT and time per output token agree with the client's. The client
   should see slightly more (network, the gateway, streaming), never less;
 - the average number of requests in flight agrees with vLLM's running + waiting.
@@ -177,7 +178,10 @@ def prometheus_scalar(client: httpx.Client, base: str, query: str, at: float) ->
     return None if value != value else value  # NaN when nothing was counted
 
 
-def server_checks(lv: Level, client: httpx.Client, base: str) -> list[Check]:
+def server_checks(
+    lv: Level, client: httpx.Client, base: str, record: list[dict] | None = None
+) -> list[Check]:
+    """Compare the client with vLLM's own metrics; append every Prometheus answer to record."""
     s = lv.summary
 
     def check(name: str, status: str, detail: str) -> Check:
@@ -192,12 +196,26 @@ def server_checks(lv: Level, client: httpx.Client, base: str) -> list[Check]:
     at, w = started_at + end, f"{round(window)}s"
     job = '{job="learning-vllm"}'
 
+    def ask(name: str, query: str) -> float | None:
+        value = prometheus_scalar(client, base, query, at)
+        if record is not None:
+            record.append(
+                {
+                    "target": lv.target,
+                    "level": lv.label,
+                    "metric": name,
+                    "window_start": round(started_at + start, 3),
+                    "window_end": round(at, 3),
+                    "query": query,
+                    "value": value,
+                }
+            )
+        return value
+
     def mean_of(histogram: str) -> float | None:
-        return prometheus_scalar(
-            client,
-            base,
+        return ask(
+            f"{histogram} mean (s)",
             f"sum(increase({histogram}_sum{job}[{w}])) / sum(increase({histogram}_count{job}[{w}]))",
-            at,
         )
 
     steady = load_test.steady(lv.results, start)
@@ -236,12 +254,10 @@ def server_checks(lv: Level, client: httpx.Client, base: str) -> list[Check]:
             )
         )
 
-    server_in_flight = prometheus_scalar(
-        client,
-        base,
+    server_in_flight = ask(
+        "requests running + waiting, average",
         f"avg_over_time((sum(vllm:num_requests_running{job})"
         f" + sum(vllm:num_requests_waiting{job}))[{w}:15s])",
-        at,
     )
     if server_in_flight is None:
         out.append(check("requests in flight: client vs vLLM", "SKIP", "no data in the window"))
@@ -357,6 +373,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-cache", type=Path, default=load_test.DEFAULT_CACHE)
     parser.add_argument("--no-reference", action="store_true", help="skip similarity to reference edits")
     parser.add_argument("--out", type=Path, help="also write the report to this file")
+    parser.add_argument(
+        "--save-prometheus",
+        type=Path,
+        help="with --prometheus: write every Prometheus query and answer to this JSON file, "
+        "so vLLM's side of the comparison can be checked after the cluster is gone",
+    )
     args = parser.parse_args(argv)
 
     targets = find_targets(args.results)
@@ -367,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         examples = load_test.load_examples(args.data_cache)
 
     checks: list[Check] = []
+    answers: list[dict] = []
     client = httpx.Client(timeout=30) if args.prometheus else None
     try:
         for levels in targets:
@@ -374,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
                 checks += measurement_checks(lv)
                 if client is not None:
                     try:
-                        checks += server_checks(lv, client, args.prometheus)
+                        checks += server_checks(lv, client, args.prometheus, answers)
                     except httpx.HTTPError as exc:
                         checks.append(
                             Check(lv.target, lv.label, "client vs vLLM", "SKIP", f"Prometheus: {exc}")
@@ -388,6 +411,10 @@ def main(argv: list[str] | None = None) -> int:
     print(text)
     if args.out:
         args.out.write_text(text)
+    if args.save_prometheus and args.prometheus:
+        args.save_prometheus.write_text(
+            json.dumps({"prometheus": args.prometheus, "answers": answers}, indent=2)
+        )
     return 1 if any(c.status == "FAIL" for c in checks) else 0
 
 
