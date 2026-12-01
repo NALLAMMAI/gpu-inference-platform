@@ -79,7 +79,7 @@ jobs:
             -n monitoring -f benchmarks/final-benchmark/pushgateway-values.yaml \
             --wait --timeout 6m
       - name: Install benchmark metrics publisher
-        run: python3 -m pip install --disable-pip-version-check --quiet prometheus-client
+        run: python3 -m pip install --disable-pip-version-check --quiet prometheus-client==0.26.0
       - name: Run official vLLM benchmark inside existing GPU serving pod
         env:
           BASE_URL: http://127.0.0.1:8000
