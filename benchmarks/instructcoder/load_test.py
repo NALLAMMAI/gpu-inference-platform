@@ -12,17 +12,36 @@ can measure time to first token (TTFT) as well as total latency.
     kubectl port-forward svc/learning-gateway-gateway 8080:8080
     uv run python benchmarks/instructcoder/load_test.py --concurrency 1 --num-requests 4
 
+    # Open-loop load: requests arrive at random times, 2 and 4 per second on average:
+    uv run python benchmarks/instructcoder/load_test.py --rate 2,4 --duration-s 60
+
     # Reportable numbers: run inside the cluster with the "Run InstructCoder
     # Benchmark" workflow, once against vLLM directly and once through the gateway.
+
+Two ways to apply load, one per run:
+
+- --concurrency (closed loop): keep exactly N requests in flight; a new one starts
+  when one finishes. All N start together, so the first N wait for each other's
+  prompts to be processed.
+- --rate (open loop): requests arrive at random (Poisson) times at R per second on
+  average, however many are already running, as independent users would. The
+  arrival times come from --seed and the rate, so every target gets the same ones.
+
+Steady state: every summary also has steady_* fields, computed only from requests
+sent after the start-up phase and finished before the last request was sent, so the
+opening burst and the final drain don't count. The start-up phase ends when the
+first N requests have been sent and one has finished (concurrency) or after --ramp-s
+seconds (rate). steady_requests says how many requests that left; with too few
+requests per level it can be 0, and the steady_* fields are then empty.
 
 Data: the validation split of likaixin/InstructCoder, pinned to one dataset revision
 and downloaded on first use to a local cache (the dataset card states no license, so
 the data is not committed to this repository). The validation split is used so the
 training split stays unseen for the fine-tuning stage.
 
-Output: one JSON file per concurrency level (a summary plus every request's
-measurements) and a summary.csv, in --out. Generated text is not saved unless
---save-outputs is given.
+Output: one JSON file per level, concurrency-N.json or rate-R.json (a summary plus
+every request's measurements, including when it was sent), and a summary.csv, in --out.
+Generated text is not saved unless --save-outputs is given.
 
 Measured on the client: TTFT and latency include every hop between this script and
 vLLM. Run it next to vLLM for the engine's numbers, through the gateway for the
@@ -34,7 +53,7 @@ level therefore sends its own vLLM `cache_salt`, which keeps its cache entries a
 from every other level's and run's (pass --no-cache-salt to turn this off).
 
 Grafana: with --pushgateway, the summary of every finished level is pushed to a
-Prometheus Pushgateway, labelled with --run-id, --target and the concurrency.
+Prometheus Pushgateway, labelled with --run-id, --target and the concurrency (or rate).
 """
 
 from __future__ import annotations
@@ -82,6 +101,8 @@ class Result:
     completion_tokens: int | None
     finish_reason: str | None
     output: str | None = None
+    # Seconds from the start of the level until the request was sent.
+    sent_s: float | None = None
 
 
 def load_examples(cache: Path) -> list[dict]:
@@ -137,9 +158,11 @@ async def one_request(
     example: dict,
     args: argparse.Namespace,
     cache_salt: str | None,
+    level_start: float | None = None,
 ) -> Result:
     body = build_body(model, example, args, cache_salt)
     start = time.perf_counter()
+    sent_s = start - level_start if level_start is not None else None
     ttft = None
     usage: dict = {}
     finish_reason = None
@@ -158,6 +181,7 @@ async def one_request(
                     None,
                     None,
                     None,
+                    sent_s=sent_s,
                 )
             async for line in response.aiter_lines():
                 if not line.startswith("data: ") or line == "data: [DONE]":
@@ -185,6 +209,7 @@ async def one_request(
             None,
             None,
             None,
+            sent_s=sent_s,
         )
     return Result(
         example_index=index,
@@ -197,6 +222,7 @@ async def one_request(
         completion_tokens=usage.get("completion_tokens"),
         finish_reason=finish_reason,
         output="".join(pieces) if args.save_outputs else None,
+        sent_s=sent_s,
     )
 
 
@@ -207,26 +233,71 @@ def percentile(values: list[float], p: float) -> float | None:
     return ordered[max(0, min(len(ordered) - 1, round(p / 100 * (len(ordered) - 1))))]
 
 
-def summarize(concurrency: int, results: list[Result], wall_s: float) -> dict:
+def tpot_ms(r: Result) -> float | None:
+    """Time per output token after the first one: the decode speed one user sees."""
+    if r.ttft_s is None or not r.completion_tokens or r.completion_tokens < 2:
+        return None
+    return (r.latency_s - r.ttft_s) * 1000 / (r.completion_tokens - 1)
+
+
+def steady(results: list[Result], ramp_s: float) -> list[Result]:
+    """Requests sent at or after ramp_s that finished before the last request was sent."""
+    sent = [r.sent_s for r in results if r.sent_s is not None]
+    if not sent:
+        return []
+    last_sent = max(sent)
+    return [
+        r
+        for r in results
+        if r.sent_s is not None and r.sent_s >= ramp_s and r.sent_s + r.latency_s <= last_sent
+    ]
+
+
+def closed_loop_ramp(results: list[Result], concurrency: int) -> float:
+    """When the opening burst is over: the first request sent after the first N."""
+    sent = sorted(r.sent_s for r in results if r.sent_s is not None)
+    return sent[concurrency] if len(sent) > concurrency else float("inf")
+
+
+def max_in_flight(results: list[Result]) -> int:
+    events = []
+    for r in results:
+        if r.sent_s is not None:
+            events += [(r.sent_s, 1), (r.sent_s + r.latency_s, -1)]
+    # Ends sort before starts at the same instant.
+    running = peak = 0
+    for _, step in sorted(events, key=lambda e: (e[0], e[1])):
+        running += step
+        peak = max(peak, running)
+    return peak
+
+
+def summarize(
+    level: tuple[str, float], results: list[Result], wall_s: float, ramp_s: float = float("inf")
+) -> dict:
+    """level is ("concurrency", N) or ("rate", R); ramp_s is when the start-up phase ends."""
     ok = [r for r in results if r.ok]
     ttft_ms = [r.ttft_s * 1000 for r in ok if r.ttft_s is not None]
     latency_s = [r.latency_s for r in ok]
-    # Time per output token after the first one: the decode speed one user sees.
-    tpot_ms = [
-        (r.latency_s - r.ttft_s) * 1000 / (r.completion_tokens - 1)
-        for r in ok
-        if r.ttft_s is not None and r.completion_tokens and r.completion_tokens > 1
-    ]
+    tpot = [t for t in map(tpot_ms, ok) if t is not None]
     prompt = [r.prompt_tokens for r in ok if r.prompt_tokens is not None]
     completion = [r.completion_tokens for r in ok if r.completion_tokens is not None]
+    steady_ok = [r for r in steady(results, ramp_s) if r.ok]
+    steady_ttft_ms = [r.ttft_s * 1000 for r in steady_ok if r.ttft_s is not None]
+    steady_tpot = [t for t in map(tpot_ms, steady_ok) if t is not None]
+    steady_latency_s = [r.latency_s for r in steady_ok]
 
     def stat(values: list[float], p: float) -> float | None:
         v = percentile(values, p)
         return round(v, 2) if v is not None else None
 
+    def mean(values: list[float]) -> float | None:
+        return round(statistics.mean(values), 2) if values else None
+
     finish_reasons = Counter(r.finish_reason for r in ok)
+    name, value = level
     return {
-        "concurrency": concurrency,
+        name: value,
         "requests": len(results),
         "succeeded": len(ok),
         "failed": len(results) - len(ok),
@@ -235,8 +306,8 @@ def summarize(concurrency: int, results: list[Result], wall_s: float) -> dict:
         "output_tokens_per_s": round(sum(completion) / wall_s, 1) if completion else None,
         "ttft_ms_p50": stat(ttft_ms, 50),
         "ttft_ms_p95": stat(ttft_ms, 95),
-        "tpot_ms_mean": round(statistics.mean(tpot_ms), 2) if tpot_ms else None,
-        "tpot_ms_p95": stat(tpot_ms, 95),
+        "tpot_ms_mean": mean(tpot),
+        "tpot_ms_p95": stat(tpot, 95),
         "latency_s_p50": stat(latency_s, 50),
         "latency_s_p95": stat(latency_s, 95),
         "prompt_tokens_p50": stat(prompt, 50),
@@ -245,8 +316,24 @@ def summarize(concurrency: int, results: list[Result], wall_s: float) -> dict:
         "completion_tokens_p95": stat(completion, 95),
         # Answers cut off by --max-tokens; a high count means the cap is too low.
         "finish_length": finish_reasons.get("length", 0),
+        # Most requests running at the same moment, as seen by the client.
+        "max_in_flight": max_in_flight(results),
+        "steady_requests": len(steady_ok),
+        "steady_ttft_ms_p50": stat(steady_ttft_ms, 50),
+        "steady_ttft_ms_p95": stat(steady_ttft_ms, 95),
+        "steady_tpot_ms_mean": mean(steady_tpot),
+        "steady_tpot_ms_p95": stat(steady_tpot, 95),
+        "steady_latency_s_p50": stat(steady_latency_s, 50),
+        "steady_latency_s_p95": stat(steady_latency_s, 95),
         "finish_reasons": dict(finish_reasons),
     }
+
+
+def level_label(summary: dict) -> tuple[str, str]:
+    """("concurrency", "16") or ("rate", "2.5"): the level's Prometheus label and file name."""
+    name = "concurrency" if "concurrency" in summary else "rate"
+    value = summary[name]
+    return name, f"{value:g}" if isinstance(value, float) else str(value)
 
 
 def is_label(value: str) -> bool:
@@ -255,11 +342,10 @@ def is_label(value: str) -> bool:
 
 
 def metrics_text(summaries: list[dict]) -> str:
-    """Prometheus text format: one gauge per numeric summary field, labelled by concurrency."""
+    """Prometheus text format: one gauge per numeric summary field, labelled by concurrency or rate."""
+    label = level_label(summaries[0])[0]
     fields = [
-        k
-        for k in summaries[0]
-        if k != "concurrency" and any(isinstance(s.get(k), int | float) for s in summaries)
+        k for k in summaries[0] if k != label and any(isinstance(s.get(k), int | float) for s in summaries)
     ]
     lines = []
     for field in fields:
@@ -267,7 +353,7 @@ def metrics_text(summaries: list[dict]) -> str:
         lines.append(f"# TYPE {name} gauge")
         for s in summaries:
             if isinstance(s.get(field), int | float):
-                lines.append(f'{name}{{concurrency="{s["concurrency"]}"}} {s[field]}')
+                lines.append(f'{name}{{{label}="{level_label(s)[1]}"}} {s[field]}')
     return "\n".join(lines) + "\n"
 
 
@@ -293,22 +379,68 @@ async def run_level(
     args: argparse.Namespace,
     cache_salt: str | None,
 ) -> tuple[dict, list[Result]]:
+    """Closed loop: keep `concurrency` requests in flight until the batch is done."""
     gate = asyncio.Semaphore(concurrency)
+    start = time.perf_counter()
 
     async def limited(index: int, example: dict) -> Result:
         async with gate:
-            return await one_request(client, url, model, index, example, args, cache_salt)
+            return await one_request(client, url, model, index, example, args, cache_salt, start)
 
-    start = time.perf_counter()
     results = await asyncio.gather(*(limited(i, ex) for i, ex in batch))
-    return summarize(concurrency, results, time.perf_counter() - start), results
+    ramp = closed_loop_ramp(results, concurrency)
+    return summarize(("concurrency", concurrency), results, time.perf_counter() - start, ramp), results
+
+
+def arrival_times(n: int, rate: float, seed: int) -> list[float]:
+    """Poisson arrivals: n send times in seconds, with exponential gaps averaging 1/rate."""
+    rng = random.Random(f"{seed}-{rate}")
+    times, t = [], 0.0
+    for _ in range(n):
+        times.append(t)
+        t += rng.expovariate(rate)
+    return times
+
+
+async def run_rate_level(
+    client: httpx.AsyncClient,
+    url: str,
+    model: str,
+    rate: float,
+    batch: list[tuple[int, dict]],
+    args: argparse.Namespace,
+    cache_salt: str | None,
+) -> tuple[dict, list[Result]]:
+    """Open loop: send each request at its arrival time, however many are already running."""
+    start = time.perf_counter()
+
+    async def at(when: float, index: int, example: dict) -> Result:
+        await asyncio.sleep(max(0.0, start + when - time.perf_counter()))
+        return await one_request(client, url, model, index, example, args, cache_salt, start)
+
+    schedule = arrival_times(len(batch), rate, args.seed)
+    results = await asyncio.gather(*(at(w, i, ex) for w, (i, ex) in zip(schedule, batch, strict=True)))
+    return summarize(("rate", rate), results, time.perf_counter() - start, args.ramp_s), results
 
 
 async def main_async(args: argparse.Namespace) -> int:
     examples = load_examples(args.data_cache)
     rng = random.Random(args.seed)
-    sample = rng.sample(range(len(examples)), min(args.sample_size, len(examples)))
-    levels = [int(c) for c in args.concurrency.split(",")]
+    if args.rate:
+        mode, levels = "rate", [float(r) for r in args.rate.split(",")]
+    else:
+        mode, levels = "concurrency", [int(c) for c in args.concurrency.split(",")]
+
+    def requests_at(level: float) -> int:
+        # With --duration-s every rate level lasts about as long; otherwise --num-requests.
+        if mode == "rate" and args.duration_s:
+            return max(1, round(level * args.duration_s))
+        return args.num_requests
+
+    # At least one distinct example per request, so a long level doesn't repeat prompts
+    # (a repeated prompt would hit vLLM's prefix cache).
+    most = max(requests_at(level) for level in levels)
+    sample = rng.sample(range(len(examples)), min(max(args.sample_size, most), len(examples)))
     url = args.url.rstrip("/")
     out = args.out or Path("benchmarks/instructcoder/results") / datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out.mkdir(parents=True, exist_ok=True)
@@ -320,13 +452,17 @@ async def main_async(args: argparse.Namespace) -> int:
     def salt(label: str) -> str | None:
         return f"{salt_prefix}-{label}" if salt_prefix else None
 
-    limits = httpx.Limits(max_connections=max(levels) + 4, max_keepalive_connections=max(levels) + 4)
+    if mode == "rate":
+        # Open loop: never make a request wait for a free connection.
+        limits = httpx.Limits(max_connections=None, max_keepalive_connections=None)
+    else:
+        limits = httpx.Limits(max_connections=max(levels) + 4, max_keepalive_connections=max(levels) + 4)
     timeout = httpx.Timeout(args.timeout, connect=10)
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as client:
         model = args.model or await detect_model(client, url)
         print(
             f"Model: {model}  URL: {url}  target: {args.target}  run: {run_id}  "
-            f"levels: {levels}  requests/level: {args.num_requests}"
+            f"{mode} levels: {levels}  requests/level: {[requests_at(level) for level in levels]}"
         )
 
         warmup = [(sample[0], examples[sample[0]])] * args.warmup
@@ -334,34 +470,42 @@ async def main_async(args: argparse.Namespace) -> int:
             await run_level(client, url, model, 1, warmup, args, salt("warmup"))
 
         summaries = []
-        for n, concurrency in enumerate(levels):
-            # The same requests, in the same order, at every concurrency level.
+        for n, level in enumerate(levels):
+            # The same requests, in the same order, at every level.
             batch = [
-                (sample[k % len(sample)], examples[sample[k % len(sample)]]) for k in range(args.num_requests)
+                (sample[k % len(sample)], examples[sample[k % len(sample)]])
+                for k in range(requests_at(level))
             ]
-            summary, results = await run_level(
-                client, url, model, concurrency, batch, args, salt(f"c{concurrency}")
-            )
+            if mode == "rate":
+                level_salt = salt(f"r{level:g}")
+                summary, results = await run_rate_level(client, url, model, level, batch, args, level_salt)
+            else:
+                level_salt = salt(f"c{level}")
+                summary, results = await run_level(client, url, model, level, batch, args, level_salt)
             summaries.append(summary)
+            name, value = level_label(summary)
             run_info = {
                 "run_id": run_id,
                 "target": args.target,
                 "model": model,
                 "url": url,
-                "cache_salt": salt(f"c{concurrency}"),
+                "cache_salt": level_salt,
                 "dataset": f"{DATASET}@{REVISION}",
                 "split": SPLIT_FILE,
                 "seed": args.seed,
                 "max_tokens": args.max_tokens,
                 "temperature": args.temperature,
+                "ramp_s": args.ramp_s if mode == "rate" else None,
                 "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             record = {"run": run_info, "summary": summary, "results": [asdict(r) for r in results]}
-            (out / f"concurrency-{concurrency}.json").write_text(json.dumps(record, indent=2))
+            (out / f"{name}-{value}.json").write_text(json.dumps(record, indent=2))
             print(
-                f"c={concurrency:>3}  ok={summary['succeeded']}/{summary['requests']}  "
+                f"{name}={value:>4}  ok={summary['succeeded']}/{summary['requests']}  "
                 f"out_tok/s={summary['output_tokens_per_s']}  ttft_p95_ms={summary['ttft_ms_p95']}  "
-                f"tpot_mean_ms={summary['tpot_ms_mean']}  latency_p95_s={summary['latency_s_p95']}"
+                f"tpot_mean_ms={summary['tpot_ms_mean']}  latency_p95_s={summary['latency_s_p95']}  "
+                f"steady: n={summary['steady_requests']} ttft_p95_ms={summary['steady_ttft_ms_p95']} "
+                f"tpot_p95_ms={summary['steady_tpot_ms_p95']}  max_in_flight={summary['max_in_flight']}"
             )
             if args.pushgateway:
                 await push_summaries(client, args.pushgateway, run_id, args.target, summaries)
@@ -386,8 +530,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--model", help="model id; default: the single model listed by /v1/models")
     parser.add_argument("--concurrency", default="1,2,4,8,16,32", help="comma-separated concurrency levels")
+    parser.add_argument(
+        "--rate",
+        help="comma-separated arrival rates in requests/s (open loop); replaces --concurrency",
+    )
+    parser.add_argument(
+        "--duration-s",
+        type=float,
+        help="with --rate: send rate x duration requests per level instead of --num-requests",
+    )
+    parser.add_argument(
+        "--ramp-s",
+        type=float,
+        default=30,
+        help="with --rate: seconds at the start of each level left out of the steady_* statistics",
+    )
     parser.add_argument("--num-requests", type=int, default=64, help="requests per concurrency level")
-    parser.add_argument("--sample-size", type=int, default=256, help="distinct examples drawn from the split")
+    parser.add_argument(
+        "--sample-size",
+        type=int,
+        default=256,
+        help="distinct examples drawn from the split (at least --num-requests, up to the split's size)",
+    )
     parser.add_argument("--seed", type=int, default=0, help="random seed for choosing examples")
     parser.add_argument("--max-tokens", type=int, default=1024, help="cap on generated tokens per request")
     parser.add_argument("--temperature", type=float, default=0.0)
@@ -410,6 +574,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if not is_label(args.target):
         parser.error("--target may only use letters, digits, '-', '_' and '.'")
+    if args.rate:
+        try:
+            rates = [float(r) for r in args.rate.split(",")]
+        except ValueError:
+            parser.error("--rate must be comma-separated numbers, e.g. 2,3.5,5")
+        if any(not r > 0 for r in rates):
+            parser.error("--rate values must be greater than 0")
     return args
 
 

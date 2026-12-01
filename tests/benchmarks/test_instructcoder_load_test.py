@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI, Request
 
 SCRIPT = Path(__file__).resolve().parents[2] / "benchmarks" / "instructcoder" / "load_test.py"
@@ -117,3 +118,131 @@ def test_failed_push_does_not_fail_the_run(tmp_path, fake_vllm_server, fast_vllm
 
     assert asyncio.run(load_test.main_async(args)) == 0
     assert "warning: push to" in capsys.readouterr().err
+
+
+def _result(load_test, sent_s, latency_s, ttft_s=0.1, tokens=11, ok=True):
+    return load_test.Result(
+        0, ok, 200 if ok else 500, None, ttft_s, latency_s, 10, tokens, "stop", sent_s=sent_s
+    )
+
+
+def test_steady_leaves_out_the_opening_burst_and_the_drain(tmp_path):
+    load_test = _load_script()
+    # Closed loop, concurrency 2: two requests start together, then one starts as each finishes.
+    results = [
+        _result(load_test, 0.0, 1.0),  # opening burst
+        _result(load_test, 0.0, 2.0),  # opening burst
+        _result(load_test, 1.0, 1.5),  # steady: sent after the burst, done (2.5) before the last send (3.0)
+        _result(load_test, 2.0, 1.0),  # steady: done at 3.0, exactly at the last send
+        _result(load_test, 2.5, 2.0),  # drain: still running after the last send
+        _result(load_test, 3.0, 1.0),  # drain: the last request sent
+    ]
+    ramp = load_test.closed_loop_ramp(results, 2)
+    assert ramp == 1.0
+    assert [r.sent_s for r in load_test.steady(results, ramp)] == [1.0, 2.0]
+
+    summary = load_test.summarize(("concurrency", 2), results, wall_s=4.0, ramp_s=ramp)
+    assert summary["concurrency"] == 2
+    assert summary["steady_requests"] == 2
+    assert summary["steady_latency_s_p95"] == 1.5
+    # (latency - ttft) / (tokens - 1) = (1.5 - 0.1) / 10 s and (1.0 - 0.1) / 10 s
+    assert summary["steady_tpot_ms_p95"] == 140.0
+    assert summary["max_in_flight"] == 2
+
+
+def test_steady_is_empty_when_the_level_is_too_short(tmp_path):
+    load_test = _load_script()
+    results = [_result(load_test, 0.0, 1.0), _result(load_test, 0.0, 1.0)]
+    ramp = load_test.closed_loop_ramp(results, 2)
+    summary = load_test.summarize(("concurrency", 2), results, wall_s=1.0, ramp_s=ramp)
+    assert summary["steady_requests"] == 0
+    assert summary["steady_ttft_ms_p95"] is None
+
+
+def test_arrival_times_are_poisson_and_repeatable():
+    load_test = _load_script()
+    times = load_test.arrival_times(4000, 4.0, seed=0)
+    assert times == load_test.arrival_times(4000, 4.0, seed=0)
+    assert times != load_test.arrival_times(4000, 4.0, seed=1)
+    assert times[0] == 0.0 and times == sorted(times)
+    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+    assert abs(sum(gaps) / len(gaps) - 0.25) < 0.02  # mean gap is 1 / rate
+    assert len(set(round(g, 6) for g in gaps)) > 3000  # random, not evenly spaced
+
+
+def test_rate_mode_writes_rate_files_and_pushes_rate_labels(tmp_path, fake_vllm_server, fast_vllm, serve):
+    load_test = _load_script()
+    received = []
+    pushgateway = serve(_fake_pushgateway(received))
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--rate", "50,100",
+        "--num-requests", "6",
+        "--max-tokens", "8",
+        "--ramp-s", "0",
+        "--target", "vllm",
+        "--run-id", "test-run",
+        "--pushgateway", pushgateway.url,
+    )  # fmt: skip
+
+    assert asyncio.run(load_test.main_async(args)) == 0
+
+    out = tmp_path / "out"
+    levels = [json.loads((out / f"rate-{r}.json").read_text()) for r in ("50", "100")]
+    assert [r["summary"]["rate"] for r in levels] == [50.0, 100.0]
+    assert all(r["summary"]["succeeded"] == 6 for r in levels)
+    sent = [res["sent_s"] for res in levels[0]["results"]]
+    assert sent == sorted(sent) and sent[-1] > 0
+    assert (out / "summary.csv").read_text().startswith("rate,")
+    last = received[-1][1]
+    assert 'instructcoder_succeeded{rate="50"} 6' in last
+    assert 'instructcoder_succeeded{rate="100"} 6' in last
+    assert "concurrency=" not in last
+
+
+def test_rate_must_be_positive_numbers(tmp_path, capsys):
+    load_test = _load_script()
+    for bad in ("0", "fast", "2,-1"):
+        with pytest.raises(SystemExit):
+            _args(load_test, tmp_path, "--rate", bad)
+
+
+def test_sample_covers_every_request_in_a_long_level(tmp_path, fake_vllm_server, fast_vllm):
+    load_test = _load_script()
+    data = tmp_path / "valid.json"
+    data.write_text(json.dumps([{**EXAMPLES[0], "instruction": f"Edit {i}."} for i in range(20)]))
+    args = load_test.parse_args(
+        [
+            "--data-cache", str(data),
+            "--out", str(tmp_path / "out"),
+            "--warmup", "0",
+            "--url", fake_vllm_server.url,
+            "--concurrency", "4",
+            "--num-requests", "12",
+            "--sample-size", "5",
+            "--max-tokens", "4",
+        ]
+    )  # fmt: skip
+    assert asyncio.run(load_test.main_async(args)) == 0
+    results = json.loads((tmp_path / "out" / "concurrency-4.json").read_text())["results"]
+    assert len({r["example_index"] for r in results}) == 12
+
+
+def test_duration_sets_requests_per_rate_level(tmp_path, fake_vllm_server, fast_vllm):
+    load_test = _load_script()
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--rate", "20,40",
+        "--duration-s", "0.2",
+        "--max-tokens", "4",
+    )  # fmt: skip
+    assert asyncio.run(load_test.main_async(args)) == 0
+    out = tmp_path / "out"
+    assert [json.loads((out / f"rate-{r}.json").read_text())["summary"]["requests"] for r in (20, 40)] == [
+        4,
+        8,
+    ]
