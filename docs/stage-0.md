@@ -1,6 +1,6 @@
 # Stage 0: a real code model on one L4
 
-Status: **prepared, not yet run on the cluster.** The chart change and the load-test script (including its Pushgateway push) were tested locally against the fake vLLM on November 27, 2026; the benchmark workflow and the Grafana dashboard have not run yet (which only shows that the script works, not how fast the model is). "Observed", "Result" and "Tradeoff" are filled in after the cluster run.
+Status: **run on November 30, 2026.** Two benchmark runs on one L4, each a single trial. Results: [`benchmarks/instructcoder/results/`](../benchmarks/instructcoder/results/). Grafana snapshots: [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) (concurrency 1–32, 64 requests per level) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH) (concurrency 1–128, 256 requests per level).
 
 ## Problem
 
@@ -97,16 +97,33 @@ All billable steps go through the GitHub Actions workflows.
 
 **Learning:** the 7B model takes longer to start than Kubernetes' default 10-minute rollout deadline, so the Deployment was marked failed while the Pod was still loading. The chart now allows 30 minutes.
 
-The benchmark has not run yet.
+**Benchmark, November 30, 2026** (run 2, `ic-l4-46518294819`: 256 requests per level, all succeeded; median request 164 prompt + 137 output tokens). Straight to vLLM:
+
+| Concurrency | Output tok/s | TTFT p50 / p95 (ms) | Time per output token (ms) | Latency p50 (s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 17.1 | 91 / 106 | 58.4 | 8.0 |
+| 4 | 65.3 | 139 / 180 | 60.2 | 8.3 |
+| 16 | 234.2 | 146 / 797 | 63.9 | 8.9 |
+| 32 | 387.6 | 168 / 1,484 | 72.8 | 10.2 |
+| 64 | 565.3 | 220 / 2,920 | 87.4 | 12.8 |
+| 128 | 692.2 | 1,389 / 5,811 | 115.6 | 17.4 |
+
+- Through the gateway: within 1% of these throughputs at every level.
+- KV cache use peaked at 34%. Prefix cache hits were 18%, from the shared system prompt.
+- Gateway CPU peaked at 0.25 of its 0.5 cores; throttled in up to 5% of periods, only at concurrency 128.
+
+**Learning:** run 1 (64 requests per level) measured 14% less throughput at concurrency 32. With few requests per level, the last requests of each level run with fewer neighbours and drag the average down. Use enough requests per level (here, 256).
 
 ## Why
 
-Not run yet.
+- **One user is limited by memory bandwidth.** 58 ms per token at concurrency 1 (predicted ≥ 50 ms): each token reads all 15 GB of weights.
+- **Batching shares that read.** At concurrency 64 the GPU produces 33× the tokens per second, while each user's time per token rises only 1.5×.
+- **At 128, requests start to queue.** Throughput rises only 22% over concurrency 64, while the median time to first token goes from 0.2 s to 1.4 s; up to 19 requests waited in vLLM's queue. The KV cache was at most 34% full, so it was not the limit, as predicted.
 
 ## Result
 
-Not run yet.
+On one L4, Qwen2.5-Coder-7B serves code edits at 17 tok/s for a single user and about 690 tok/s at concurrency 128. A median edit takes 8 s alone, 13 s at concurrency 64 and 17 s at 128. The gateway adds no measurable cost up to 128.
 
 ## Tradeoff
 
-Not run yet.
+Concurrency trades each user's latency for throughput. Up to 16, latency barely moves (8.0 → 8.9 s median) for 14× the throughput. Concurrency 64 gives 33× the throughput for 60% more latency. Going to 128 adds 22% throughput, but the median wait for the first token rises from 0.2 to 1.4 s. Where to stop depends on a latency target, which Stage 1 sets.
