@@ -125,7 +125,7 @@ Run 2, straight to vLLM (all requests succeeded; median request 164 prompt + 137
 
 - **One user is limited by memory bandwidth.** 58 ms per token at concurrency 1 (predicted ≥ 50 ms): each token reads all 15 GB of weights.
 - **Batching shares that read.** At concurrency 64 the GPU produces 33× the tokens per second, while each user's time per token rises only 1.5×.
-- **At 128, requests start to queue.** Throughput rises only 22% over concurrency 64, while the median time to first token goes from 0.2 s to 1.4 s; up to 19 requests waited in vLLM's queue. The KV cache was at most 34% full, so it was not the limit, as predicted.
+- **At 128, throughput gains flatten.** Throughput rises only 22% over concurrency 64, and each user's time per token goes from 87 to 116 ms. The median time to first token of 1.4 s comes mostly from the opening burst: all 128 requests start at once and wait for each other's prompts, and with 256 requests they are half the sample. After the burst, p95 time to first token was about 0.34 s ([Stage 1](stage-1.md)). vLLM's waiting queue peaked at 19, most likely during that burst. The KV cache was at most 34% full, so it was not the limit, as predicted.
 
 ## Result
 
@@ -133,4 +133,4 @@ On one L4, Qwen2.5-Coder-7B serves code edits at 17 tok/s for a single user and 
 
 ## Tradeoff
 
-Concurrency trades each user's latency for throughput. Up to 16, latency barely moves (8.0 → 8.9 s median) for 14× the throughput. Concurrency 64 gives 33× the throughput for 60% more latency. Going to 128 adds 22% throughput, but the median wait for the first token rises from 0.2 to 1.4 s. Where to stop depends on a latency target, which Stage 1 sets.
+Concurrency trades each user's latency for throughput. Up to 16, latency barely moves (8.0 → 8.9 s median) for 14× the throughput. Concurrency 64 gives 33× the throughput for 60% more latency. Going to 128 adds 22% throughput, but each user's tokens slow from 87 to 116 ms. Where to stop depends on a latency target, which Stage 1 sets.
