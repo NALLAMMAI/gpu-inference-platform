@@ -1,6 +1,6 @@
 # Stage 0: a real code model on one L4
 
-Status: **run on November 30, 2026.** Two benchmark runs on one L4, each a single trial. Results: [`benchmarks/instructcoder/results/`](../benchmarks/instructcoder/results/). Grafana snapshots: [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) (concurrency 1–32, 64 requests per level) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH) (concurrency 1–128, 256 requests per level).
+Status: **run on November 30, 2026.** Results and Grafana snapshots are under [Observed](#observed).
 
 ## Problem
 
@@ -97,7 +97,14 @@ All billable steps go through the GitHub Actions workflows.
 
 **Learning:** the 7B model takes longer to start than Kubernetes' default 10-minute rollout deadline, so the Deployment was marked failed while the Pod was still loading. The chart now allows 30 minutes.
 
-**Benchmark, November 30, 2026** (run 2, `ic-l4-46518294819`: 256 requests per level, all succeeded; median request 164 prompt + 137 output tokens). Straight to vLLM:
+**Benchmark, November 30, 2026.** Two runs, each a single trial:
+
+| Run | Concurrency levels | Requests per level | Grafana snapshot | Raw results |
+| --- | --- | ---: | --- | --- |
+| 1 | 1, 2, 4, 8, 16, 32 | 64 | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) | [`ic-l4-46343730003`](../benchmarks/instructcoder/results/ic-l4-46343730003/) |
+| 2 | 1, 4, 16, 32, 64, 128 | 256 | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH) | [`ic-l4-46518294819`](../benchmarks/instructcoder/results/ic-l4-46518294819/) |
+
+Run 2, straight to vLLM (all requests succeeded; median request 164 prompt + 137 output tokens):
 
 | Concurrency | Output tok/s | TTFT p50 / p95 (ms) | Time per output token (ms) | Latency p50 (s) |
 | ---: | ---: | ---: | ---: | ---: |
