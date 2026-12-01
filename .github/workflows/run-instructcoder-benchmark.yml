@@ -210,7 +210,8 @@ jobs:
           status=0
           python3 benchmarks/instructcoder/validate.py "$RESULTS" \
             --prometheus http://127.0.0.1:9090 --out "$RESULTS/validation.md" \
-            --save-prometheus "$RESULTS/validation-prometheus.json" || status=$?
+            --save-prometheus "$RESULTS/validation-prometheus.json" \
+            --save-scores "$RESULTS/validation-scores.csv" || status=$?
           kill "$PF" || true
           cat "$RESULTS/validation.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$status"

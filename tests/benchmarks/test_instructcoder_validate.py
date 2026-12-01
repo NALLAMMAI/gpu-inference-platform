@@ -145,7 +145,7 @@ def test_output_checks_catch_broken_code_under_load():
     low = _level(_results(n=n, rate=2.0, outputs=[GOOD] * n), rate=2.0)
     high = _level(_results(n=n, rate=5.0, outputs=[BROKEN] * 5 + [GOOD] * 5), rate=5.0)
     examples = [{"output": "def add(a, b):\n    return a + b\n"}] * n
-    checks = validate.output_checks([low, high], examples)
+    checks = validate.output_checks([low, high], validate.output_scores([low, high], examples))
     by = {(c.level, c.name): c for c in checks}
     assert by[("rate=2", "outputs vs rate=2")].status == "PASS"
     assert "parses 100%" in by[("rate=2", "outputs vs rate=2")].detail
@@ -155,7 +155,10 @@ def test_output_checks_catch_broken_code_under_load():
 
 
 def test_output_checks_skip_without_outputs():
-    assert [c.status for c in validate.output_checks([_level(_results())], None)] == ["SKIP"]
+    level = _level(_results())
+    assert [c.status for c in validate.output_checks([level], validate.output_scores([level], None))] == [
+        "SKIP"
+    ]
 
 
 def test_end_to_end_on_a_tiny_rate_run(tmp_path, fake_vllm_server, fast_vllm):
@@ -183,7 +186,20 @@ def test_end_to_end_on_a_tiny_rate_run(tmp_path, fake_vllm_server, fast_vllm):
 
     report = tmp_path / "validation.md"
     # 8 requests are too few for a p95, so the run is reported as failed.
-    assert validate.main([str(tmp_path / "run"), "--data-cache", str(data), "--out", str(report)]) == 1
+    scores = tmp_path / "validation-scores.csv"
+    args = [
+        str(tmp_path / "run"),
+        "--data-cache",
+        str(data),
+        "--out",
+        str(report),
+        "--save-scores",
+        str(scores),
+    ]
+    assert validate.main(args) == 1
+    lines = scores.read_text().splitlines()
+    assert lines[0].startswith("target,level,example_index,")
+    assert len(lines) == 1 + 8  # header + one row per request
     text = report.read_text()
     assert "| vllm | rate=40 | client sent on time |" in text
     assert "| vllm | rate=40 | steady sample size | FAIL |" in text
@@ -220,3 +236,19 @@ def test_main_saves_the_prometheus_answers(tmp_path, serve):
     data = json.loads(saved.read_text())
     assert data["prometheus"] == prom.url
     assert [a["value"] for a in data["answers"]] == [0.19, 0.081, 4.1]
+
+
+def test_scores_have_one_row_per_request_and_no_text():
+    n = 4
+    low = _level(_results(n=n, rate=2.0, outputs=[GOOD] * n), rate=2.0)
+    high = _level(_results(n=n, rate=5.0, outputs=[BROKEN, GOOD, GOOD, "no code here"]), rate=5.0)
+    rows = validate.output_scores([low, high], [{"output": "def add(a, b):\n    return a + b\n"}] * n)
+    assert len(rows) == 2 * n
+    assert all("output" not in row for row in rows)
+    first_low, first_high, last_high = rows[0], rows[n], rows[-1]
+    assert first_low["level"] == "rate=2" and first_low["identical_to_lowest_load"] is None
+    assert first_low["parses"] is True and first_low["similarity_to_reference"] == 1.0
+    assert first_high["parses"] is False and first_high["identical_to_lowest_load"] is False
+    assert 0 < first_high["similarity_to_lowest_load"] < 1
+    assert rows[n + 1]["identical_to_lowest_load"] is True
+    assert last_high["has_code_block"] is False and last_high["similarity_to_lowest_load"] is None
