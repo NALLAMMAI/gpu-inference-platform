@@ -18,8 +18,27 @@ on:
         required: false
         default: "1,4,16,32,64,128"
         type: string
+      rate:
+        description: "Optional comma-separated arrival rates in requests/s (open loop, e.g. 2,3,4). When set, replaces concurrency"
+        required: false
+        default: ""
+        type: string
+      duration_s:
+        description: "With rate: seconds per rate level (sends rate x duration requests); empty = use num_requests"
+        required: false
+        default: ""
+        type: string
+      targets:
+        description: "Which paths to test: vllm,gateway (both, same requests), vllm or gateway"
+        required: false
+        default: "vllm,gateway"
+        type: choice
+        options:
+          - vllm,gateway
+          - vllm
+          - gateway
       num_requests:
-        description: "Requests per concurrency level"
+        description: "Requests per level"
         required: false
         default: "256"
         type: string
@@ -48,6 +67,9 @@ jobs:
       RUN_ID: ic-l4-${{ github.run_id }}
       RESULTS: benchmarks/instructcoder/results/ic-l4-${{ github.run_id }}
       CONCURRENCY: ${{ inputs.concurrency }}
+      RATE: ${{ inputs.rate }}
+      DURATION_S: ${{ inputs.duration_s }}
+      TARGETS: ${{ inputs.targets }}
       NUM_REQUESTS: ${{ inputs.num_requests }}
       COOLDOWN: ${{ inputs.cooldown }}
     steps:
@@ -56,6 +78,9 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$CONCURRENCY" =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "bad concurrency: $CONCURRENCY"; exit 1; }
+          [[ -z "$RATE" || "$RATE" =~ ^[0-9]+(\.[0-9]+)?(,[0-9]+(\.[0-9]+)?)*$ ]] || { echo "bad rate: $RATE"; exit 1; }
+          [[ -z "$DURATION_S" || "$DURATION_S" =~ ^[0-9]+$ ]] || { echo "bad duration_s: $DURATION_S"; exit 1; }
+          [[ -z "$DURATION_S" || -n "$RATE" ]] || { echo "duration_s only applies with rate"; exit 1; }
           [[ "$NUM_REQUESTS" =~ ^[0-9]+$ ]] || { echo "bad num_requests: $NUM_REQUESTS"; exit 1; }
           [[ "$COOLDOWN" =~ ^[0-9]+$ ]] || { echo "bad cooldown: $COOLDOWN"; exit 1; }
       - name: Authenticate to Google Cloud
@@ -131,8 +156,13 @@ jobs:
           kubectl exec -i -n default "$POD" -- sh -c "cat > $REMOTE/load_test.py" \
             < benchmarks/instructcoder/load_test.py
 
+          # Open loop (--rate) when rates are given, otherwise closed loop (--concurrency).
+          if [[ -n "$RATE" ]]; then LOAD=(--rate "$RATE"); else LOAD=(--concurrency "$CONCURRENCY"); fi
+          if [[ -n "$DURATION_S" ]]; then LOAD+=(--duration-s "$DURATION_S"); fi
+          echo "Load: ${LOAD[*]}"
+
           status=0
-          for target in vllm gateway; do
+          for target in ${TARGETS//,/ }; do
             if [[ "$target" == vllm ]]; then url=http://127.0.0.1:8000; else url="$GATEWAY_URL"; fi
             echo "=== target=$target url=$url ==="
             # Same seed for both targets, so both send the same requests.
@@ -140,7 +170,7 @@ jobs:
               --url "$url" \
               --target "$target" \
               --run-id "$RUN_ID" \
-              --concurrency "$CONCURRENCY" \
+              "${LOAD[@]}" \
               --num-requests "$NUM_REQUESTS" \
               --cooldown "$COOLDOWN" \
               --data-cache "$REMOTE/instructcoder-valid.json" \
@@ -152,7 +182,7 @@ jobs:
             kubectl exec -n default "$POD" -- tar -C "$REMOTE/results/$target" -cf - . \
               | tar -xf - -C "$RESULTS/$target" || status=1
 
-            if [[ "$target" == vllm ]]; then sleep "$COOLDOWN"; fi
+            if [[ "$target" == vllm && "$TARGETS" == *gateway* ]]; then sleep "$COOLDOWN"; fi
           done
           kubectl exec -n default "$POD" -- rm -rf "$REMOTE" || true
           exit "$status"
