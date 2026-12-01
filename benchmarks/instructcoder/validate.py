@@ -7,7 +7,10 @@ RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json fi
 folder of such folders (one per target, as the benchmark workflow writes them).
 
 Measurement checks, per level:
-- every request succeeded, and none was cut off at max_tokens;
+- every request succeeded;
+- answers cut off at max_tokens: none passes, a few (up to 0.5% of the level) is a NOTE
+  listing the examples (often one prompt the model loops on, the same at every level),
+  more fails (the cap is too low and truncates answers);
 - the steady window holds enough requests for a p95;
 - with --rate: the client sent requests on time (it shares CPUs with vLLM, and a late
   sender makes the server look better than it is);
@@ -37,6 +40,7 @@ import json
 import re
 import statistics
 import sys
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -56,6 +60,7 @@ IN_FLIGHT_TOLERANCE = 0.15
 MIN_PROMETHEUS_WINDOW_S = 120.0  # Prometheus scrapes every 15 s; shorter windows are too coarse
 MAX_PARSE_RATE_DROP = 0.02
 MIN_CONSISTENCY = 0.9
+MAX_CUT_OFF_SHARE = 0.005
 
 CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 
@@ -116,10 +121,17 @@ def measurement_checks(lv: Level) -> list[Check]:
         "PASS" if s["failed"] == 0 else "FAIL",
         f"{s['succeeded']}/{s['requests']}",
     )
+    cut = sorted({r.example_index for r in lv.results if r.ok and r.finish_reason == "length"})
+    n_cut = sum(1 for r in lv.results if r.ok and r.finish_reason == "length")
+    share = n_cut / s["requests"] if s["requests"] else 0.0
+    detail = f"{n_cut} cut off ({share:.2%})"
+    if cut:
+        shown = ", ".join(map(str, cut[:10])) + (", ..." if len(cut) > 10 else "")
+        detail += f": example{'s' if len(cut) > 1 else ''} {shown}"
     add(
-        "none cut off at max_tokens",
-        "PASS" if s["finish_length"] == 0 else "FAIL",
-        f"{s['finish_length']} cut off",
+        "answers cut off at max_tokens",
+        "PASS" if n_cut == 0 else "NOTE" if share <= MAX_CUT_OFF_SHARE else "FAIL",
+        detail,
     )
     steady_n = s.get("steady_requests")
     if steady_n is None:
@@ -257,7 +269,11 @@ def parses(code: str | None) -> bool:
     if code is None:
         return False
     try:
-        ast.parse(code)
+        # Model code may contain things like "\w" in strings; Python warns about those
+        # while parsing. They are not errors, so keep them out of the report's log.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            ast.parse(code)
     except (SyntaxError, ValueError):
         return False
     return True
