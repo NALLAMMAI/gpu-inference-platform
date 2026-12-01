@@ -208,6 +208,30 @@ The **November 8, 2026** benchmark ran the official `vllm bench serve` client in
 
 **Metric definitions:** TTFT = time to first generated token; TPOT = time per output token after the first; P95 = 95th percentile across measured requests; output tokens/s = aggregate generated output tokens per elapsed second; requests/s = completed requests per elapsed second. Client-reported benchmark metrics differ from rolling Prometheus server-side TTFT/ITL measurements. The GPU telemetry panel values are not included in the table, and zero sampled waiting requests would not rule out brief queues between scrapes.
 
+## InstructCoder code-edit benchmark — November 30, 2026
+
+Grafana snapshots: **[run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2)** and **[run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH)**. Dashboard source: [`instructcoder/instructcoder-dashboard.json`](instructcoder/instructcoder-dashboard.json).
+
+Model `Qwen/Qwen2.5-Coder-7B-Instruct` on one NVIDIA L4 (vLLM v0.11.0). [`instructcoder/load_test.py`](instructcoder/load_test.py) ran inside the `learning-vllm` pod with real InstructCoder code-edit requests, first straight to vLLM, then through the FastAPI gateway, with the same requests and a 120 s cooldown between levels. Each run is a single trial.
+
+| Run | Concurrency levels | Requests per level | Raw results |
+| --- | --- | ---: | --- |
+| 1 | 1, 2, 4, 8, 16, 32 | 64 | [`ic-l4-46343730003`](instructcoder/results/ic-l4-46343730003/) |
+| 2 | 1, 4, 16, 32, 64, 128 | 256 | [`ic-l4-46518294819`](instructcoder/results/ic-l4-46518294819/) |
+
+Run 2, vLLM direct vs through the gateway (all 256 requests succeeded at every level):
+
+| Concurrency | Output tok/s (vLLM / gateway) | TTFT p50 ms (vLLM / gateway) | Time per output token ms (vLLM) |
+| ---: | ---: | ---: | ---: |
+| 1 | 17.1 / 17.1 | 91 / 94 | 58.4 |
+| 4 | 65.3 / 65.4 | 139 / 137 | 60.2 |
+| 16 | 234.2 / 233.8 | 146 / 145 | 63.9 |
+| 32 | 387.6 / 388.9 | 168 / 163 | 72.8 |
+| 64 | 565.3 / 568.3 | 220 / 209 | 87.4 |
+| 128 | 692.2 / 694.9 | 1,389 / 592 | 115.6 |
+
+The gateway costs no measurable throughput. The TTFT p50 gap at 128 is most likely queueing variation in a single trial (p95: 5,811 vs 6,293 ms). Run 1 measured lower throughput at concurrency 16–32 because 64 requests per level is too few at high concurrency. Analysis: [Stage 0](../docs/stage-0.md).
+
 ## Interpretation and limitations
 
 Throughput increased with concurrency in these initial runs, consistent with overlapping work and possible continuous batching. A separate staggered-arrival experiment observed dynamic request admission via the vLLM running-request gauge, but exact token-level GPU batch composition and static-batching comparative speedup were **not measured**. Since all original prompts were identical, cache reuse may influence results if prefix caching was enabled. No repeated trials, warm-up standardization, token-length matching, GPU utilization measurements, streaming TTFT, p95 latency, or GPU-only timings were collected. The script currently uses non-streaming responses.
