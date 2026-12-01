@@ -2,7 +2,7 @@
 
 A hands-on learning project for deploying an **OpenAI-compatible LLM inference service** on **Google Kubernetes Engine (GKE)**, with infrastructure managed by **Terraform**, applications deployed using **Helm**, and CI/CD orchestrated through **GitHub Actions**.
 
-The platform serves an LLM using **vLLM** on one **NVIDIA L4 GPU**. The Helm chart now configures **`Qwen/Qwen2.5-Coder-7B-Instruct`** ([Stage 0](docs/stage-0.md), **not yet deployed or measured**). All benchmark results below were measured with **`Qwen/Qwen3-0.6B`**. A **FastAPI gateway** runs separately on a CPU node and forwards inference requests to vLLM over the cluster network. An optional monitoring stack uses **Prometheus**, **Grafana**, and **NVIDIA DCGM Exporter** to observe the GPU and vLLM scheduler.
+The platform serves an LLM using **vLLM** on one **NVIDIA L4 GPU**. The Helm chart now configures **`Qwen/Qwen2.5-Coder-7B-Instruct`** ([Stage 0](docs/stage-0.md), deployed and benchmarked with code-edit traffic on November 30, 2026). The earlier benchmark results below were measured with **`Qwen/Qwen3-0.6B`**. A **FastAPI gateway** runs separately on a CPU node and forwards inference requests to vLLM over the cluster network. An optional monitoring stack uses **Prometheus**, **Grafana**, and **NVIDIA DCGM Exporter** to observe the GPU and vLLM scheduler.
 
 > **Infrastructure lifecycle:** The GKE cluster and NVIDIA L4 GPU resources are provisioned on demand using Terraform and GitHub Actions. After benchmarking, the infrastructure can be destroyed to avoid ongoing GPU and compute costs. Benchmark results, Grafana dashboard configurations, and deployment manifests are preserved in GitHub for reproducibility.
 
@@ -56,7 +56,7 @@ Client (Cloud Shell / local laptop)
 | CPU node pool | `cpu-pool`: 1 × `e2-standard-2` (2 vCPUs, 8 GB RAM, 100 GB boot disk) |
 | GPU node pool | `gpu-l4-pool`: 0 or 1 × `g2-standard-4` (4 vCPUs, 16 GB RAM, 100 GB boot disk) |
 | GPU | 1 × NVIDIA L4, 24 GB VRAM when GPU pool is scaled to 1 |
-| Model/server | `Qwen/Qwen2.5-Coder-7B-Instruct` via vLLM `v0.11.0` (Stage 0, not yet deployed); benchmarks below used `Qwen/Qwen3-0.6B` |
+| Model/server | `Qwen/Qwen2.5-Coder-7B-Instruct` via vLLM `v0.11.0` (Stage 0, benchmarked November 30, 2026); earlier benchmarks below used `Qwen/Qwen3-0.6B` |
 | Applications | FastAPI gateway on CPU pool, vLLM on GPU pool |
 | IaC / delivery | Terraform + GCS remote state, GitHub Actions OIDC/WIF, Helm |
 
@@ -188,7 +188,7 @@ python3 benchmarks/load_test.py 20 --mode varied
 python3 benchmarks/load_test_continuous_batching.py --delay 1
 ```
 
-For real code-edit traffic, [`benchmarks/instructcoder/load_test.py`](benchmarks/instructcoder/load_test.py) sends InstructCoder edit requests at concurrency 1–32 and records TTFT, time per output token, latency and token counts. It reads the model id from `/v1/models` and gives every level its own vLLM `cache_salt`, so repeated requests don't hit the prefix cache. Reportable numbers come from the **[Run InstructCoder Benchmark](.github/workflows/run-instructcoder-benchmark.yml)** workflow (confirmation `RUN_INSTRUCTCODER_BENCHMARK`). It runs the script inside the vLLM pod twice with the same requests: straight to vLLM, then through the gateway Service. It pushes each level to the Pushgateway for the [InstructCoder Grafana dashboard](benchmarks/instructcoder/instructcoder-dashboard.json) and uploads the JSON/CSV as an artifact. Both ran on the cluster on November 30, 2026 (Grafana snapshots of [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH)); results and analysis in [Stage 0](docs/stage-0.md).
+For real code-edit traffic, [`benchmarks/instructcoder/load_test.py`](benchmarks/instructcoder/load_test.py) sends InstructCoder edit requests at the concurrency levels you choose (Stage 0 ran 1–128) and records TTFT, time per output token, latency and token counts. It reads the model id from `/v1/models` and gives every level its own vLLM `cache_salt`, so repeated requests don't hit the prefix cache. Reportable numbers come from the **[Run InstructCoder Benchmark](.github/workflows/run-instructcoder-benchmark.yml)** workflow (confirmation `RUN_INSTRUCTCODER_BENCHMARK`). It runs the script inside the vLLM pod twice with the same requests: straight to vLLM, then through the gateway Service. It pushes each level to the Pushgateway for the [InstructCoder Grafana dashboard](benchmarks/instructcoder/instructcoder-dashboard.json) and uploads the JSON/CSV as an artifact. Both ran on the cluster on November 30, 2026 (Grafana snapshots of [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH)); results and analysis in [Stage 0](docs/stage-0.md).
 
 A quick check from a laptop through a port-forward works too, but its timings include the tunnel, so don't report them:
 

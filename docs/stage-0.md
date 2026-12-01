@@ -14,7 +14,7 @@ The platform so far served `Qwen/Qwen3-0.6B`, a general chat model that uses abo
 | `--max-model-len` 4096 → 8192, now set in `values.yaml` | A request carries a whole file in and a whole file out |
 | `--gpu-memory-utilization 0.90` written out | vLLM's default, made visible because Stage 2 tunes it |
 | Model cache (`emptyDir`) 10Gi → 30Gi | The 7B weights are about 15 GB; the old limit would evict the Pod during download |
-| `benchmarks/instructcoder/load_test.py` | Sends InstructCoder edits at concurrency 1–32 and records TTFT, time per output token, latency, token counts |
+| `benchmarks/instructcoder/load_test.py` | Sends InstructCoder edits at chosen concurrency levels (1–128 in run 2) and records TTFT, time per output token, latency, token counts |
 | `run-instructcoder-benchmark.yml` and `instructcoder-dashboard.json` | Runs the load test inside the cluster against vLLM and through the gateway, and shows both in Grafana |
 | `tests/smoke_test.py` reads the model id from `/v1/models` | Keeps working whichever model the chart serves |
 | `run-final-benchmark.yml` model id | Points the synthetic `vllm bench serve` sweep at the new model |
@@ -78,7 +78,7 @@ All billable steps go through the GitHub Actions workflows.
    kubectl logs deploy/learning-vllm | grep -iE "KV cache|Maximum concurrency|model weights"
    ```
 
-3. Run **Run InstructCoder Benchmark** (`run-instructcoder-benchmark.yml`) with confirmation `RUN_INSTRUCTCODER_BENCHMARK`. The defaults are concurrency `1,2,4,8,16,32`, 64 requests per level, and a 60 s cooldown. It installs or updates Prometheus, Grafana, DCGM Exporter and the Pushgateway, then runs both targets. If the prediction holds, each target takes about 20–40 minutes. It creates no new node, but the GPU node keeps billing while it runs.
+3. Run **Run InstructCoder Benchmark** (`run-instructcoder-benchmark.yml`) with confirmation `RUN_INSTRUCTCODER_BENCHMARK`. The defaults are concurrency `1,4,16,32,64,128`, 256 requests per level, and a 120 s cooldown (the settings of run 2). It installs or updates Prometheus, Grafana, DCGM Exporter and the Pushgateway, then runs both targets. With the defaults each target takes about 70 minutes (run 2 took 2 h 20 min for both). It creates no new node, but the GPU node keeps billing while it runs.
 4. Watch it in Grafana. Port-forward Grafana, import `benchmarks/instructcoder/instructcoder-dashboard.json` (**Dashboards → New → Import**), and pick the run (`ic-l4-<workflow run id>`):
 
    ```bash

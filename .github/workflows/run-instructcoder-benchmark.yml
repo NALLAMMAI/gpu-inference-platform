@@ -16,17 +16,17 @@ on:
       concurrency:
         description: "Comma-separated concurrency levels"
         required: false
-        default: "1,2,4,8,16,32"
+        default: "1,4,16,32,64,128"
         type: string
       num_requests:
         description: "Requests per concurrency level"
         required: false
-        default: "64"
+        default: "256"
         type: string
       cooldown:
         description: "Seconds to wait between levels and between the two targets"
         required: false
-        default: "60"
+        default: "120"
         type: string
 
 permissions:

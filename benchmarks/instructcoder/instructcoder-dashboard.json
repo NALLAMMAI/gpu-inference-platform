@@ -140,6 +140,18 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
+          "refId": "I",
+          "expr": "max by (target, concurrency) (instructcoder_latency_s_p50{run_id=\"$run_id\"})",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
           "refId": "F",
           "expr": "max by (target, concurrency) (instructcoder_latency_s_p95{run_id=\"$run_id\"})",
           "legendFormat": "",
@@ -206,7 +218,8 @@
               "Value #E": "TPOT mean (ms)",
               "Value #F": "Latency p95 (s)",
               "Value #G": "Failed",
-              "Value #H": "Cut off at max_tokens"
+              "Value #H": "Cut off at max_tokens",
+              "Value #I": "Latency p50 (s)"
             }
           }
         },
