@@ -1,0 +1,59 @@
+{
+  "prometheus": "http://127.0.0.1:9090",
+  "answers": [
+    {
+      "target": "gateway",
+      "level": "rate=3.5",
+      "metric": "vllm:time_to_first_token_seconds mean (s)",
+      "window_start": 1796164705.335,
+      "window_end": 1796165297.896,
+      "query": "sum(increase(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[593s])) / sum(increase(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[593s]))",
+      "value": 0.165047443820488
+    },
+    {
+      "target": "gateway",
+      "level": "rate=3.5",
+      "metric": "vllm:request_time_per_output_token_seconds mean (s)",
+      "window_start": 1796164705.335,
+      "window_end": 1796165297.896,
+      "query": "sum(increase(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[593s])) / sum(increase(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[593s]))",
+      "value": 0.08311950048794813
+    },
+    {
+      "target": "gateway",
+      "level": "rate=3.5",
+      "metric": "requests running + waiting, average",
+      "window_start": 1796164705.335,
+      "window_end": 1796165297.896,
+      "query": "avg_over_time((sum(vllm:num_requests_running{job=\"learning-vllm\"}) + sum(vllm:num_requests_waiting{job=\"learning-vllm\"}))[593s:15s])",
+      "value": 43.475
+    },
+    {
+      "target": "gateway",
+      "level": "rate=4",
+      "metric": "vllm:time_to_first_token_seconds mean (s)",
+      "window_start": 1796165466.721,
+      "window_end": 1796166004.301,
+      "query": "sum(increase(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[538s])) / sum(increase(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[538s]))",
+      "value": 0.1870557853407478
+    },
+    {
+      "target": "gateway",
+      "level": "rate=4",
+      "metric": "vllm:request_time_per_output_token_seconds mean (s)",
+      "window_start": 1796165466.721,
+      "window_end": 1796166004.301,
+      "query": "sum(increase(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[538s])) / sum(increase(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[538s]))",
+      "value": 0.09463551501826611
+    },
+    {
+      "target": "gateway",
+      "level": "rate=4",
+      "metric": "requests running + waiting, average",
+      "window_start": 1796165466.721,
+      "window_end": 1796166004.301,
+      "query": "avg_over_time((sum(vllm:num_requests_running{job=\"learning-vllm\"}) + sum(vllm:num_requests_waiting{job=\"learning-vllm\"}))[538s:15s])",
+      "value": 65.61111111111111
+    }
+  ]
+}

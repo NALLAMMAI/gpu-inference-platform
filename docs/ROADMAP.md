@@ -1,6 +1,6 @@
 # Roadmap: bulk code editing with a self-hosted coder model
 
-Status as of **December 1, 2026**: Stage 0 done; Stage 1 in progress. Nothing below has been run yet unless a stage's write-up says so.
+Status as of **December 1, 2026**: Stage 0 and Stage 1 done. Nothing below has been run yet unless a stage's write-up says so.
 
 ## The customer problem
 

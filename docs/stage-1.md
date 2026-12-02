@@ -1,6 +1,6 @@
 # Stage 1: how much traffic one L4 serves within a latency target
 
-Status: **in progress.** Run A (December 1, 2026) is done. A repeat and a run through the gateway are still to come.
+Status: **done.** Three runs on December 1, 2026: run A, a repeat on another node (run B), and the same load through the gateway (run C).
 
 ## Problem
 
@@ -41,6 +41,22 @@ Run A (`ic-l4-46580939598`): vLLM direct, 10 minutes per rate, single trial ([Gr
 - **The edits didn't change with load:** 98% parse at every rate, 90% are identical to the 3 req/s edit, and mean similarity is 0.99. This shows consistency, not correctness; tests check correctness in Stage 6.
 - **One prompt loops:** InstructCoder example 407 makes the model repeat `5d` until the 1,024-token cap, at every rate.
 
+Run B (`ic-l4-46749287837`): run A repeated, vLLM direct ([Grafana snapshot](https://snapshots.raintank.io/dashboard/snapshot/siKIIflHJm8ZaXMv6ueFdmD4e5Ha1X2Z), [results](../benchmarks/instructcoder/results/ic-l4-46749287837/)). Run C (`ic-l4-46761395373`): 3.5 and 4 req/s through the gateway ([Grafana snapshot](https://snapshots.raintank.io/dashboard/snapshot/65FZk2wuQ0sB1NDZpGDMTrQCc2Bh0l81), [results](../benchmarks/instructcoder/results/ic-l4-46761395373/)). Single trials.
+
+| Rate (req/s) | Run | TTFT p95 (ms) | Time per token p95 (ms) | Latency p50 (s) | SLO |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 3 | B | 257 | 84.1 | 11.0 | pass |
+| 3.5 | B | 274 | 88.2 | 11.5 | pass |
+| 3.5 | C (gateway) | 296 | 88.4 | 11.6 | pass |
+| 4 | B | 323 | 107.5 | 12.9 | fail |
+| 4 | C (gateway) | 358 | 107.5 | 12.9 | fail |
+| 4.5 | B | 347 | 107.9 | 13.5 | fail |
+| 5 | B | 362 | 115.5 | 14.4 | fail |
+
+- **Run B was 3–8% slower than run A at every rate**, on a different node, with the same throughput. At 4 req/s, p95 time per token went from 99.9 to 107.5 ms.
+- **The gateway added 22–35 ms to p95 time to first token and nothing to time per token.** Its CPU peaked at 0.29 of its 0.5-core limit.
+- **Two run B requests failed before any response** (connection errors at 0.0 s). The likely cause is a client keep-alive race in the load test, not the server; this is unverified. Run C passed validation; run B failed it only because of these two errors.
+
 ## Why
 
 - **Time per token sets the limit, not time to first token.** vLLM puts every running request into one batch. Each step reads the 15 GB of weights once for the whole batch, plus every request's cached context. More requests make each step longer, so everyone's tokens slow down. At about 60 requests in flight, the step reaches about 100 ms.
@@ -48,8 +64,8 @@ Run A (`ic-l4-46580939598`): vLLM direct, 10 minutes per rate, single trial ([Gr
 
 ## Result
 
-One L4 serves about **4 code-edit requests per second** (about 60 in flight) within the SLO, with vLLM called directly. Still pending: a repeat (is 4 really inside?) and the same rate through the gateway.
+One L4 serves about **3.5 code-edit requests per second** (about 45 in flight) within the SLO, directly or through the gateway. 4 req/s is at the edge: it passed once (99.9 ms) and failed twice (107.5 ms).
 
 ## Tradeoff
 
-From 3 to 5 req/s, throughput rises 62% (458 → 741 tok/s), while p95 time per token rises 31%. The SLO stops at 4 req/s. Going from 4 to 5 adds 15% throughput for 7% slower tokens, but crosses the target. A looser target, such as 110 ms per token, would allow 5 req/s.
+From 3 to 5 req/s, throughput rises 62% (458 → 741 tok/s), while p95 time per token rises 31%. The SLO stops between 3.5 and 4 req/s. Going from 4 to 5 adds 15% throughput for 7% slower tokens, but crosses the target. A looser target, such as 110 ms per token, would allow about 4.5 req/s.
