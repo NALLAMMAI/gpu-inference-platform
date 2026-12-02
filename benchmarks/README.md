@@ -234,7 +234,9 @@ The gateway costs no measurable throughput. The TTFT p50 gap at 128 is most like
 
 ## InstructCoder rate sweep (Stage 1) — December 1, 2026
 
-Run A sent InstructCoder edits at 3, 3.5, 4, 4.5 and 5 requests/s (open loop, 10 minutes each, vLLM direct, single trial). One L4 met the Stage 1 SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms) up to about 4 req/s. Results: [`instructcoder/results/ic-l4-46580939598/`](instructcoder/results/ic-l4-46580939598/); [Grafana snapshot](https://snapshots.raintank.io/dashboard/snapshot/mKcZfKdwqBILpjT2gVS07kZmdnvNzqCL); analysis in [Stage 1](../docs/stage-1.md).
+Run A sent InstructCoder edits at 3, 3.5, 4, 4.5 and 5 requests/s (open loop, 10 minutes each, vLLM direct, single trial). One L4 met the Stage 1 SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms) up to about 4 req/s. Results: [`instructcoder/results/ic-l4-46580939598/`](instructcoder/results/ic-l4-46580939598/); [Grafana snapshot](https://snapshots.raintank.io/dashboard/snapshot/mKcZfKdwqBILpjT2gVS07kZmdnvNzqCL).
+
+Run B repeated run A on another node ([results](instructcoder/results/ic-l4-46749287837/), [snapshot](https://snapshots.raintank.io/dashboard/snapshot/siKIIflHJm8ZaXMv6ueFdmD4e5Ha1X2Z)) and was 3–8% slower; run C sent 3.5 and 4 req/s through the gateway ([results](instructcoder/results/ic-l4-46761395373/), [snapshot](https://snapshots.raintank.io/dashboard/snapshot/65FZk2wuQ0sB1NDZpGDMTrQCc2Bh0l81)), which added 22–35 ms to p95 TTFT and nothing to time per token. Across the three runs, one L4 meets the SLO reliably at about 3.5 req/s; 4 req/s passed once and failed twice. Analysis in [Stage 1](../docs/stage-1.md).
 
 ## Interpretation and limitations
 
