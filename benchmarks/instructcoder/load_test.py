@@ -105,6 +105,14 @@ class Result:
     sent_s: float | None = None
     # With --rate: when it was due to be sent; sent_s - planned_s is how late the client was.
     planned_s: float | None = None
+    # 1 if the request was sent again because its connection failed before any response.
+    retries: int = 0
+
+
+# A pooled keep-alive connection can be closed by the server just as the client reuses
+# it; the request then fails within milliseconds, before any response. Drop idle
+# connections sooner than uvicorn's 5 s keep-alive, and send such a request once more.
+KEEPALIVE_EXPIRY_S = 2.0
 
 
 def load_examples(cache: Path) -> list[dict]:
@@ -169,50 +177,59 @@ async def one_request(
     usage: dict = {}
     finish_reason = None
     pieces: list[str] = []
-    try:
-        async with client.stream("POST", f"{url}/v1/chat/completions", json=body) as response:
-            if response.status_code != 200:
-                text = (await response.aread()).decode(errors="replace")[:300]
-                return Result(
-                    index,
-                    False,
-                    response.status_code,
-                    text,
-                    None,
-                    time.perf_counter() - start,
-                    None,
-                    None,
-                    None,
-                    sent_s=sent_s,
-                )
-            async for line in response.aiter_lines():
-                if not line.startswith("data: ") or line == "data: [DONE]":
-                    continue
-                chunk = json.loads(line[6:])
-                if chunk.get("usage"):
-                    usage = chunk["usage"]
-                for choice in chunk.get("choices") or []:
-                    content = choice.get("delta", {}).get("content")
-                    if content:
-                        if ttft is None:
-                            ttft = time.perf_counter() - start
-                        if args.save_outputs:
-                            pieces.append(content)
-                    if choice.get("finish_reason"):
-                        finish_reason = choice["finish_reason"]
-    except (httpx.HTTPError, json.JSONDecodeError) as exc:
+    retries = 0
+
+    def failed(status: int | None, error: str) -> Result:
         return Result(
             index,
             False,
-            None,
-            f"{type(exc).__name__}: {exc}",
+            status,
+            error,
             ttft,
             time.perf_counter() - start,
             None,
             None,
             None,
             sent_s=sent_s,
+            retries=retries,
         )
+
+    request = client.build_request("POST", f"{url}/v1/chat/completions", json=body)
+    while True:
+        try:
+            response = await client.send(request, stream=True)
+            break
+        except httpx.TimeoutException as exc:
+            return failed(None, f"{type(exc).__name__}: {exc}")
+        except httpx.TransportError as exc:
+            # No response yet, so vLLM never started this request: sending again is safe.
+            if retries == 0:
+                retries = 1
+                continue
+            return failed(None, f"{type(exc).__name__}: {exc}")
+    try:
+        if response.status_code != 200:
+            text = (await response.aread()).decode(errors="replace")[:300]
+            return failed(response.status_code, text)
+        async for line in response.aiter_lines():
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            chunk = json.loads(line[6:])
+            if chunk.get("usage"):
+                usage = chunk["usage"]
+            for choice in chunk.get("choices") or []:
+                content = choice.get("delta", {}).get("content")
+                if content:
+                    if ttft is None:
+                        ttft = time.perf_counter() - start
+                    if args.save_outputs:
+                        pieces.append(content)
+                if choice.get("finish_reason"):
+                    finish_reason = choice["finish_reason"]
+    except (httpx.HTTPError, json.JSONDecodeError) as exc:
+        return failed(None, f"{type(exc).__name__}: {exc}")
+    finally:
+        await response.aclose()
     return Result(
         example_index=index,
         ok=True,
@@ -225,6 +242,7 @@ async def one_request(
         finish_reason=finish_reason,
         output="".join(pieces) if args.save_outputs else None,
         sent_s=sent_s,
+        retries=retries,
     )
 
 
@@ -324,6 +342,7 @@ def summarize(
         "requests": len(results),
         "succeeded": len(ok),
         "failed": len(results) - len(ok),
+        "retried": sum(r.retries for r in results),
         "wall_time_s": round(wall_s, 2),
         "requests_per_s": round(len(ok) / wall_s, 3),
         "output_tokens_per_s": round(sum(completion) / wall_s, 1) if completion else None,
@@ -487,9 +506,15 @@ async def main_async(args: argparse.Namespace) -> int:
 
     if mode == "rate":
         # Open loop: never make a request wait for a free connection.
-        limits = httpx.Limits(max_connections=None, max_keepalive_connections=None)
+        limits = httpx.Limits(
+            max_connections=None, max_keepalive_connections=None, keepalive_expiry=KEEPALIVE_EXPIRY_S
+        )
     else:
-        limits = httpx.Limits(max_connections=max(levels) + 4, max_keepalive_connections=max(levels) + 4)
+        limits = httpx.Limits(
+            max_connections=max(levels) + 4,
+            max_keepalive_connections=max(levels) + 4,
+            keepalive_expiry=KEEPALIVE_EXPIRY_S,
+        )
     timeout = httpx.Timeout(args.timeout, connect=10)
     async with httpx.AsyncClient(limits=limits, timeout=timeout) as client:
         model = args.model or await detect_model(client, url)

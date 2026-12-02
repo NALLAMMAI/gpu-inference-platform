@@ -252,3 +252,10 @@ def test_scores_have_one_row_per_request_and_no_text():
     assert 0 < first_high["similarity_to_lowest_load"] < 1
     assert rows[n + 1]["identical_to_lowest_load"] is True
     assert last_high["has_code_block"] is False and last_high["similarity_to_lowest_load"] is None
+
+
+def test_retried_requests_are_a_note():
+    results = _results()
+    results[10].retries = 1
+    check = _by_name(validate.measurement_checks(_level(results)))["requests sent again"]
+    assert check.status == "NOTE" and check.detail.startswith("1 after")

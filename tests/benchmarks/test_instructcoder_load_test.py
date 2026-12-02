@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI, Request
 
@@ -255,3 +256,62 @@ def test_steady_in_flight_mean_follows_littles_law():
     summary = load_test.summarize(("rate", 2.0), results, wall_s=51.5, ramp_s=5.0)
     assert summary["steady_in_flight_mean"] == 4.0
     assert summary["max_in_flight"] == 4
+
+
+SSE = (
+    'data: {"choices": [{"delta": {"content": "y = 1"}, "finish_reason": null}]}\n\n'
+    'data: {"choices": [{"delta": {}, "finish_reason": "stop"}], '
+    '"usage": {"prompt_tokens": 5, "completion_tokens": 3}}\n\n'
+    "data: [DONE]\n\n"
+)
+
+
+def _send_with_failures(load_test, tmp_path, failures: list[Exception]):
+    """Run one_request against a transport that raises each failure in turn, then answers."""
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        if failures:
+            raise failures.pop(0)
+        return httpx.Response(200, text=SSE, headers={"content-type": "text/event-stream"})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await load_test.one_request(
+                client, "http://vllm", "m", 0, EXAMPLES[0], _args(load_test, tmp_path), None
+            )
+
+    return asyncio.run(go()), calls
+
+
+def test_request_is_sent_again_once_after_a_connection_drops_before_any_response(tmp_path):
+    load_test = _load_script()
+    result, calls = _send_with_failures(load_test, tmp_path, [httpx.ReadError("closed")])
+    assert result.ok and result.retries == 1 and result.completion_tokens == 3
+    assert len(calls) == 2
+
+
+def test_a_second_drop_fails_the_request_and_records_the_retry(tmp_path):
+    load_test = _load_script()
+    result, calls = _send_with_failures(
+        load_test, tmp_path, [httpx.ReadError("closed"), httpx.RemoteProtocolError("closed")]
+    )
+    assert not result.ok and result.retries == 1
+    assert result.error.startswith("RemoteProtocolError")
+    assert len(calls) == 2
+
+
+def test_a_timeout_is_not_sent_again(tmp_path):
+    load_test = _load_script()
+    result, calls = _send_with_failures(load_test, tmp_path, [httpx.ReadTimeout("slow")])
+    assert not result.ok and result.retries == 0 and len(calls) == 1
+
+
+def test_summary_counts_retried_requests(tmp_path):
+    load_test = _load_script()
+    results = [
+        load_test.Result(i, True, 200, None, 0.1, 1.0, 5, 3, "stop", retries=r, sent_s=i * 0.1)
+        for i, r in enumerate([0, 1, 0, 1])
+    ]
+    assert load_test.summarize(("rate", 4.0), results, 2.0, 0)["retried"] == 2

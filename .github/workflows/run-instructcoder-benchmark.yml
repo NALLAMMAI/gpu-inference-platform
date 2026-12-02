@@ -220,7 +220,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: instructcoder-benchmark-${{ github.run_id }}
-          path: benchmarks/instructcoder/results/
+          # Only this run's folder: results/ also holds every earlier run committed to the repo.
+          path: ${{ env.RESULTS }}/
           if-no-files-found: warn
           retention-days: 30
       - name: Make a copy for the repository, without the generated text
