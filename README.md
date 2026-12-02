@@ -71,7 +71,7 @@ The GPU pool can exist with **zero worker nodes**. CPU-only infrastructure still
 | [`helm/gateway/`](helm/gateway/) | FastAPI gateway, ConfigMap-backed application code and internal Service |
 | [`benchmarks/`](benchmarks/) | Concurrency, varied-prompt and staggered-arrival load tests, final results JSON and reproducible script |
 | [`benchmarks/instructcoder/`](benchmarks/instructcoder/) | Code-edit load test using InstructCoder validation examples, its Grafana dashboard, and results (Stage 0 onward) |
-| [`benchmarks/README.md`](benchmarks/README.md) | Measurements, interpretation, graphs, and reproduction commands |
+| [`benchmarks/README.md`](benchmarks/README.md) | Index of the benchmarks; the current one is [`benchmarks/instructcoder/`](benchmarks/instructcoder/README.md) |
 | [`monitoring/`](monitoring/) | Prometheus/Grafana Helm values, DCGM Exporter, vLLM ServiceMonitor and original Grafana dashboard |
 | [`tests/`](tests/) | Inference smoke-test script for a live cluster; gateway tests in [`tests/gateway/`](tests/gateway/) that run locally against a fake vLLM |
 | [`dev/`](dev/), [`Makefile`](Makefile), [`pyproject.toml`](pyproject.toml) | Local development without a GPU: fake vLLM server, `make check` / `make run-gateway`, Python deps via uv |
@@ -169,7 +169,7 @@ waiting requests: 0 in observed samples
 
 This is evidence of **dynamic request admission consistent with continuous batching**; it does not directly measure GPU batch membership at each token step or quantify speedup against static batching.
 
-See the [full benchmark results, caveats, and charts](benchmarks/README.md), including:
+See the [full results, caveats, and charts](benchmarks/early-experiments/gateway-tests.md), including:
 
 - [Throughput vs. concurrency](benchmarks/charts/throughput-vs-concurrency.svg)
 - [Average latency vs. concurrency](benchmarks/charts/latency-vs-concurrency.svg)
@@ -189,7 +189,7 @@ python3 benchmarks/load_test.py 20 --mode varied
 python3 benchmarks/load_test_continuous_batching.py --delay 1
 ```
 
-For real code-edit traffic, [`benchmarks/instructcoder/load_test.py`](benchmarks/instructcoder/load_test.py) sends InstructCoder edit requests at the concurrency levels you choose (Stage 0 ran 1–128) and records TTFT, time per output token, latency and token counts. It can hold a fixed number of requests in flight (`--concurrency`) or send them at random times at a set rate (`--rate`, like independent users), and reports `steady_*` statistics that leave out each level's start-up burst and final drain. After each run, [`validate.py`](benchmarks/instructcoder/validate.py) checks that the measurements are sound (the client sent on time, enough steady requests, the client's numbers agree with vLLM's own) and that the saved edits parse and don't change with load. It reads the model id from `/v1/models` and gives every level its own vLLM `cache_salt`, so repeated requests don't hit the prefix cache. Reportable numbers come from the **[Run InstructCoder Benchmark](.github/workflows/run-instructcoder-benchmark.yml)** workflow (confirmation `RUN_INSTRUCTCODER_BENCHMARK`). It runs the script inside the vLLM pod twice with the same requests: straight to vLLM, then through the gateway Service. It pushes each level to the Pushgateway for the [InstructCoder Grafana dashboard](benchmarks/instructcoder/instructcoder-dashboard.json) and uploads the JSON/CSV as two artifacts: the full results, and a copy without the generated text (made by [`strip_outputs.py`](benchmarks/instructcoder/strip_outputs.py)) to commit. Both ran on the cluster on November 30, 2026 (Grafana snapshots of [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH)); results and analysis in [Stage 0](docs/stage-0.md).
+For real code-edit traffic, [`benchmarks/instructcoder/load_test.py`](benchmarks/instructcoder/load_test.py) sends InstructCoder edit requests at the concurrency levels you choose (Stage 0 ran 1–128) and records TTFT, time per output token, latency and token counts. It can hold a fixed number of requests in flight (`--concurrency`) or send them at random times at a set rate (`--rate`, like independent users), and reports `steady_*` statistics that leave out each level's start-up burst and final drain. After each run, [`validate.py`](benchmarks/instructcoder/validate.py) checks that the measurements are sound (the client sent on time, enough steady requests, the client's numbers agree with vLLM's own) and that the saved edits parse and don't change with load. It reads the model id from `/v1/models` and gives every level its own vLLM `cache_salt`, so repeated requests don't hit the prefix cache. Reportable numbers come from the **[Run InstructCoder Benchmark](.github/workflows/run-instructcoder-benchmark.yml)** workflow (confirmation `RUN_INSTRUCTCODER_BENCHMARK`). It runs the script inside the vLLM pod twice with the same requests: straight to vLLM, then through the gateway Service. It pushes each level to the Pushgateway for the [InstructCoder Grafana dashboard](benchmarks/instructcoder/instructcoder-dashboard.json) and uploads the JSON/CSV as two artifacts: the full results, and a copy without the generated text (made by [`strip_outputs.py`](benchmarks/instructcoder/strip_outputs.py)) to commit. Both ran on the cluster on November 30, 2026 (Grafana snapshots of [run 1](https://snapshots.raintank.io/dashboard/snapshot/Tp3UVPY9RexdzuTo73in44BJ8P8rxTe2) and [run 2](https://snapshots.raintank.io/dashboard/snapshot/fjVr2Xt7GTrqZdPv7ek0QnTlUF7mtHYH)); results and analysis in [Stage 0](docs/stage-0.md). Every run since, with its results and snapshot, is listed in the [InstructCoder benchmark README](benchmarks/instructcoder/README.md).
 
 A quick check from a laptop through a port-forward works too, but its timings include the tunnel, so don't report them:
 
@@ -223,7 +223,7 @@ Aggregate output throughput grew **2.81×** from 4 to 16 workers, while p95 comp
 
 All three runs were single trials. Shared prompt prefixes and repeated scenarios may benefit from prefix caching; nearly every response reached the 256-token cap. These are bounded-output serving measurements, **not proof of incident-response quality or production capacity**.
 
-- [Detailed experimental findings and Grafana screenshots](benchmarks/exploratory-results.md)
+- [Detailed experimental findings and Grafana screenshots](benchmarks/early-experiments/exploratory-results.md)
 - [Recorded results JSON](benchmarks/final-results.json)
 - [Benchmark Python script](benchmarks/final-benchmark.py)
 
@@ -268,7 +268,7 @@ After the change, the gateway adds about **1.6 ms** of TTFT relative to the dire
 
 This is a **public, read-only snapshot** of the seven-panel GPU and vLLM monitoring dashboard, captured for the November 5, 2026 concurrency benchmark. It includes GPU utilization, VRAM allocation, temperature, power, KV-cache occupancy, running requests, and waiting requests. The snapshot is **historical and does not update live** or require the GKE cluster to stay running.
 
-The [original Grafana dashboard JSON](monitoring/gpu-inference-dashboard.original.json) is archived separately for restoring panel configurations. Recorded throughput and latency are in the [benchmark report](benchmarks/exploratory-results.md).
+The [original Grafana dashboard JSON](monitoring/gpu-inference-dashboard.original.json) is archived separately for restoring panel configurations. Recorded throughput and latency are in the [benchmark report](benchmarks/early-experiments/exploratory-results.md).
 
 ## GPU and vLLM monitoring
 

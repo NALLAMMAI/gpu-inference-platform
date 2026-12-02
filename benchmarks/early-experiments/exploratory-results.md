@@ -1,6 +1,6 @@
 # Additional vLLM load-test history (November 5, 2026)
 
-This page records exploratory **direct-to-vLLM** tests performed from Google Cloud Shell via `kubectl port-forward svc/learning-vllm 8000:8000`. They are distinct from the earlier gateway-based experiments in [benchmarks/README.md](README.md).
+This page records exploratory **direct-to-vLLM** tests performed from Google Cloud Shell via `kubectl port-forward svc/learning-vllm 8000:8000`. They are distinct from the earlier gateway-based experiments in [gateway-tests.md](gateway-tests.md).
 
 Environment: GKE, one NVIDIA L4 GPU (24 GiB VRAM), `Qwen/Qwen3-0.6B` on vLLM, OpenAI-compatible `/v1/chat/completions`, non-streaming requests, `temperature=0`, `max_tokens=256`, thinking disabled, and ~60-second closed-loop tests. One worker sends one request at a time and starts its next request only after the previous response completes. All measurements are **single-run observations** except the explicitly grouped repeated configuration.
 
@@ -216,11 +216,11 @@ The following screenshots were uploaded to the repository and show the three 60-
 
 ### GPU utilization, VRAM, temperature and power
 
-![GPU telemetry during 4-, 8-, and 16-worker tests](charts/gpu-performance.png)
+![GPU telemetry during 4-, 8-, and 16-worker tests](../charts/gpu-performance.png)
 
 ### vLLM KV-cache occupancy and scheduler requests
 
-![vLLM KV-cache, running and waiting requests during 4-, 8-, and 16-worker tests](charts/vllm-scheduler.png)
+![vLLM KV-cache, running and waiting requests during 4-, 8-, and 16-worker tests](../charts/vllm-scheduler.png)
 
 The graphs are Prometheus samples, not per-request measurements; their peaks may miss values between scrapes.
 

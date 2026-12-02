@@ -73,7 +73,7 @@ Against a running cluster, with a port-forward open: `python3 tests/smoke_test.p
 - **Keep workloads on the right pool.** Only vLLM (and DCGM Exporter, which doesn't request the GPU) goes on `gpu-l4-pool`. Everything else uses `nodeSelector: cloud.google.com/gke-nodepool: cpu-pool`.
 - **Workflows that change infrastructure** take a `workflow_dispatch` confirmation string (for example `START_GPU_PLATFORM`, `DESTROY_GKE`, `RUN_BENCHMARK`, `RUN_INSTRUCTCODER_BENCHMARK`) and share the `terraform-gke-state` concurrency group. Follow the same pattern for new ones.
 - **Gateway changes:** edit `helm/gateway/files/main.py` and run `make check`. The Deployment's checksum annotation restarts the pod when it changes. Add new Python dependencies, with pinned versions, to **both** the `pip install` line in `helm/gateway/templates/deployment.yaml` and `pyproject.toml` (then `uv lock`).
-- **Benchmark results** are committed as raw JSON/CSV next to the script that produced them, and summarised in `benchmarks/README.md` and the main README.
+- **Benchmark results** are committed as raw JSON/CSV next to the script that produced them, and summarised in that benchmark's README (for example `benchmarks/instructcoder/README.md`) and the main README. `benchmarks/README.md` is a short index.
 - Commit messages are short imperative sentences describing the change (see `git log`).
 
 ## Where things are
