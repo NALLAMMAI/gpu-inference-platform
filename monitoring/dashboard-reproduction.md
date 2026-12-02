@@ -44,7 +44,7 @@ python3 benchmarks/final-benchmark.py | tee benchmarks/final-run-new.log
 The benchmark uses 16 fixed incident scenarios and three concurrency levels (4, 8, and 16 workers), each with a 60-second request-admission window and 300-second cooldowns. New results are written to `benchmarks/final-results-new.json`, leaving the recorded historical results untouched.
 
 - [Recorded benchmark data](../benchmarks/final-results.json) — metrics captured from the November 5, 2026 Cloud Shell run.
-- [Analysis and Grafana screenshots](../benchmarks/exploratory-results.md) — experiment history, interpretation, limitations, and saved screenshots.
+- [Analysis and Grafana screenshots](../benchmarks/early-experiments/exploratory-results.md) — experiment history, interpretation, limitations, and saved screenshots.
 
 ## Before destroying the cluster
 
