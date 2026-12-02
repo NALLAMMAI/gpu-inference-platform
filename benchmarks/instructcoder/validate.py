@@ -125,6 +125,9 @@ def measurement_checks(lv: Level) -> list[Check]:
         "PASS" if s["failed"] == 0 else "FAIL",
         f"{s['succeeded']}/{s['requests']}",
     )
+    if s.get("retried"):
+        # load_test.py sends a request once more if its connection failed before any response.
+        add("requests sent again", "NOTE", f"{s['retried']} after a connection failed before any response")
     cut = sorted({r.example_index for r in lv.results if r.ok and r.finish_reason == "length"})
     n_cut = sum(1 for r in lv.results if r.ok and r.finish_reason == "length")
     share = n_cut / s["requests"] if s["requests"] else 0.0
