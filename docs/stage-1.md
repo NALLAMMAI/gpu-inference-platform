@@ -59,7 +59,7 @@ Run B (`ic-l4-46749287837`): run A repeated, vLLM direct ([Grafana snapshot](htt
 
 ## Why
 
-- **Time per token sets the limit, not time to first token.** vLLM puts every running request into one batch. Each step reads the 15 GB of weights once for the whole batch, plus every request's cached context. More requests make each step longer, so everyone's tokens slow down. At about 60 requests in flight, the step reaches about 100 ms.
+- **Time per token sets the limit, not time to first token.** vLLM puts every running request into one batch. Each step reads the 15 GB of weights once for the whole batch, plus every request's cached context. Reading the weights alone takes about 50 ms at the L4's 300 GB/s memory bandwidth; Stage 0 measured 58 ms per token with one request in flight. More requests make each step longer, so everyone's tokens slow down. At about 60 requests in flight, the step reaches about 100 ms.
 - **Time to first token stays low because nothing queues:** a new request joins the batch at the next step.
 
 ## Result
