@@ -291,3 +291,47 @@ def test_retried_requests_are_a_note():
     results[10].retries = 1
     check = _by_name(validate.measurement_checks(_level(results)))["requests sent again"]
     assert check.status == "NOTE" and check.detail.startswith("1 after")
+
+
+def _write_run(tmp_path):
+    """A results folder as the workflow writes it: one subfolder per target."""
+    from dataclasses import asdict
+
+    level = _level(_results(n=200))
+    folder = tmp_path / "run" / "vllm"
+    folder.mkdir(parents=True)
+    record = {"run": level.run, "summary": level.summary, "results": [asdict(r) for r in level.results]}
+    (folder / "rate-4.json").write_text(json.dumps(record))
+    return tmp_path / "run"
+
+
+def test_report_names_the_vllm_settings_and_other_top_files_are_ignored(tmp_path):
+    run = _write_run(tmp_path)
+    settings = {
+        "name": "spec-ngram-k3",
+        "image": "vllm/vllm-openai:v0.11.0",
+        "args": ["--model", "m", "--speculative-config", '{"method": "ngram"}'],
+        "node": "gke-node-1",
+        "machine_type": "g2-standard-4",
+        "accelerator": "nvidia-l4",
+    }
+    (run / "vllm-settings.json").write_text(json.dumps(settings))
+    (run / "validation-prometheus.json").write_text("{}")
+    out = tmp_path / "validation.md"
+
+    validate.main([str(run), "--no-reference", "--out", str(out)])
+
+    text = out.read_text()
+    assert "vLLM settings: **spec-ngram-k3**, image `vllm/vllm-openai:v0.11.0`" in text
+    assert "node `gke-node-1` (g2-standard-4, nvidia-l4)" in text
+    assert 'vLLM arguments: `--model m --speculative-config {"method": "ngram"}`' in text
+    assert "| vllm | rate=4 |" in text  # the level under vllm/ was still found
+
+
+def test_report_says_when_settings_were_not_recorded(tmp_path):
+    run = _write_run(tmp_path)
+    out = tmp_path / "validation.md"
+
+    validate.main([str(run), "--no-reference", "--out", str(out)])
+
+    assert "vLLM settings: not recorded" in out.read_text()

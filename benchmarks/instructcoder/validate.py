@@ -33,6 +33,9 @@ Output checks, when the run saved the generated text (load_test.py --save-output
 --save-scores writes these per request (no generated text), to find the worst edits or
 compare runs edit by edit.
 
+The report starts with the vLLM settings the run used, from vllm-settings.json in RESULTS
+(the benchmark workflow writes it from the running vLLM pod), or says they weren't recorded.
+
 Prints a Markdown report and exits 1 if any check FAILs.
 """
 
@@ -67,6 +70,7 @@ MIN_PROMETHEUS_WINDOW_S = 120.0  # Prometheus scrapes every 15 s; shorter window
 MAX_PARSE_RATE_DROP = 0.02
 MIN_CONSISTENCY = 0.9
 MAX_CUT_OFF_SHARE = 0.005
+SETTINGS_FILE = "vllm-settings.json"  # written by run-instructcoder-benchmark.yml
 
 CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 
@@ -111,7 +115,9 @@ def load_levels(folder: Path) -> list[Level]:
 
 
 def find_targets(results_dir: Path) -> list[list[Level]]:
-    if any(results_dir.glob("*.json")):
+    # Level files here: one target. Otherwise one subfolder per target; other files at the
+    # top (vllm-settings.json, validation-prometheus.json) don't count.
+    if any(results_dir.glob("concurrency-*.json")) or any(results_dir.glob("rate-*.json")):
         return [load_levels(results_dir)]
     return [lv for d in sorted(p for p in results_dir.iterdir() if p.is_dir()) if (lv := load_levels(d))]
 
@@ -421,12 +427,30 @@ def output_checks(levels: list[Level], rows: list[dict]) -> list[Check]:
     return out
 
 
+def settings_lines(results_dir: Path) -> list[str]:
+    """What vLLM ran with, from the vllm-settings.json the benchmark workflow writes."""
+    path = results_dir / SETTINGS_FILE
+    if not path.is_file():
+        return [f"vLLM settings: not recorded (no {SETTINGS_FILE}; runs before Stage 2 didn't save it).", ""]
+    s = json.loads(path.read_text())
+    node = s.get("node") or "?"
+    hardware = ", ".join(x for x in (s.get("machine_type"), s.get("accelerator")) if x)
+    return [
+        f"vLLM settings: **{s.get('name', '?')}**, image `{s.get('image', '?')}`, "
+        f"node `{node}`" + (f" ({hardware})" if hardware else "") + ".",
+        "",
+        f"vLLM arguments: `{' '.join(s.get('args') or [])}`",
+        "",
+    ]
+
+
 def report(checks: list[Check], results_dir: Path) -> str:
     count = {s: sum(c.status == s for c in checks) for s in ("FAIL", "NOTE", "SKIP", "PASS")}
     failed = count["FAIL"]
     lines = [
         f"## Validation of `{results_dir.name}`",
         "",
+        *settings_lines(results_dir),
         f"**{'FAILED' if failed else 'PASSED'}**: {failed} failed, "
         f"{count['NOTE']} notes, {count['SKIP']} skipped, {count['PASS']} passed.",
         "",

@@ -14,6 +14,11 @@ spec:
     metadata:
       labels:
         app: {{ .Release.Name }}-vllm
+      annotations:
+        {{- if not (regexMatch "^[a-z0-9-]+$" .Values.settingsName) }}
+        {{- fail "settingsName may only use lowercase letters, digits and '-'" }}
+        {{- end }}
+        vllm-settings: {{ .Values.settingsName | quote }}
     spec:
       nodeSelector:
         cloud.google.com/gke-accelerator: nvidia-l4

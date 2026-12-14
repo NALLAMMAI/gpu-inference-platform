@@ -408,10 +408,20 @@ def metrics_text(summaries: list[dict]) -> str:
 
 
 async def push_summaries(
-    client: httpx.AsyncClient, pushgateway: str, run_id: str, target: str, summaries: list[dict]
+    client: httpx.AsyncClient,
+    pushgateway: str,
+    run_id: str,
+    target: str,
+    summaries: list[dict],
+    settings: str | None = None,
 ) -> None:
-    """Replace this run and target's group in the Pushgateway with every level so far."""
+    """Replace this run and target's group in the Pushgateway with every level so far.
+
+    With settings, the vLLM settings name becomes a label on every metric too.
+    """
     url = f"{pushgateway.rstrip('/')}/metrics/job/{PUSH_JOB}/run_id/{run_id}/target/{target}"
+    if settings:
+        url += f"/settings/{settings}"
     try:
         response = await client.put(url, content=metrics_text(summaries).encode())
         response.raise_for_status()
@@ -548,6 +558,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 "run_id": run_id,
                 "target": args.target,
                 "model": model,
+                "vllm_settings": args.settings,
                 "url": url,
                 "cache_salt": level_salt,
                 "dataset": f"{DATASET}@{REVISION}",
@@ -569,7 +580,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 f"tpot_p95_ms={summary['steady_tpot_ms_p95']}  max_in_flight={summary['max_in_flight']}"
             )
             if args.pushgateway:
-                await push_summaries(client, args.pushgateway, run_id, args.target, summaries)
+                await push_summaries(client, args.pushgateway, run_id, args.target, summaries, args.settings)
             if args.cooldown and n + 1 < len(levels):
                 await asyncio.sleep(args.cooldown)
 
@@ -630,11 +641,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--run-id", help="label for this run in Prometheus; default: the --out folder name")
     parser.add_argument("--pushgateway", help="Pushgateway base URL, e.g. http://localhost:9091")
     parser.add_argument(
+        "--settings",
+        help="name of the vLLM settings under test, e.g. baseline or spec-ngram-k3 (a label); "
+        "recorded in each level's file and pushed as the settings label",
+    )
+    parser.add_argument(
         "--no-cache-salt", action="store_true", help="let levels share vLLM's prefix cache (not comparable)"
     )
     args = parser.parse_args(argv)
     if not is_label(args.target):
         parser.error("--target may only use letters, digits, '-', '_' and '.'")
+    if args.settings is not None and not is_label(args.settings):
+        parser.error("--settings may only use letters, digits, '-', '_' and '.'")
     if args.rate:
         try:
             rates = [float(r) for r in args.rate.split(",")]

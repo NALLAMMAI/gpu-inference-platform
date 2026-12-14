@@ -4,7 +4,9 @@ name: Run InstructCoder Benchmark
 # with the same requests: once straight to vLLM (localhost, the engine's numbers)
 # and once through the gateway Service (the platform's numbers). Creates no node;
 # it needs the cluster from start-platform.yml. Installs or updates the monitoring
-# stack and the Pushgateway so the results show up in Grafana.
+# stack and the Pushgateway so the results show up in Grafana. Records the vLLM
+# pod's settings (name, image, arguments, node) in vllm-settings.json next to the
+# results, and labels the pushed metrics with the settings name.
 
 on:
   workflow_dispatch:
@@ -155,6 +157,29 @@ jobs:
           test -n "$POD"
           echo "Load generator runs inside $POD (it shares the pod's CPUs with vLLM)"
 
+          # Record what vLLM is running with, read from the pod itself: the settings name
+          # the Deploy vLLM workflow put on it (unknown if deployed before that existed),
+          # the image, every argument, and the node it runs on.
+          kubectl get pod -n default "$POD" -o json > /tmp/vllm-pod.json
+          NODE=$(jq -r '.spec.nodeName' /tmp/vllm-pod.json)
+          kubectl get node "$NODE" -o json > /tmp/vllm-node.json
+          jq -n --slurpfile pod /tmp/vllm-pod.json --slurpfile node /tmp/vllm-node.json '
+            ($pod[0].spec.containers[] | select(.name == "vllm")) as $c
+            | ($node[0].metadata.labels) as $l
+            | {
+                name: ($pod[0].metadata.annotations["vllm-settings"] // "unknown"),
+                image: $c.image,
+                image_id: ([$pod[0].status.containerStatuses[] | select(.name == "vllm") | .imageID][0]),
+                args: $c.args,
+                pod: $pod[0].metadata.name,
+                pod_started_at: $pod[0].status.startTime,
+                node: $node[0].metadata.name,
+                machine_type: $l["node.kubernetes.io/instance-type"],
+                accelerator: $l["cloud.google.com/gke-accelerator"]
+              }' > "$RESULTS/vllm-settings.json"
+          cat "$RESULTS/vllm-settings.json"
+          SETTINGS=$(jq -r '.name' "$RESULTS/vllm-settings.json")
+
           REMOTE="/tmp/instructcoder-$RUN_ID"
           kubectl exec -n default "$POD" -- mkdir -p "$REMOTE/results"
           # The vLLM image already has Python and httpx; check before a long run.
@@ -177,6 +202,7 @@ jobs:
               --url "$url" \
               --target "$target" \
               --run-id "$RUN_ID" \
+              --settings "$SETTINGS" \
               "${LOAD[@]}" \
               --num-requests "$NUM_REQUESTS" \
               --cooldown "$COOLDOWN" \
