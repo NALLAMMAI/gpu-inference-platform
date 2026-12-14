@@ -12,6 +12,15 @@ maxModelLen: 8192
 # Share of GPU memory vLLM may use (weights + KV cache + working space).
 # 0.90 is vLLM's default, written out so it is visible and easy to change.
 gpuMemoryUtilization: 0.90
+# Sampling defaults that replace the model's own (its generation_config.json),
+# for requests that don't set them. Qwen2.5-Coder's own include
+# repetition_penalty 1.1, which vLLM applied to every Stage 0 and Stage 1
+# request. vLLM v0.11 skips speculative decoding for any request with a
+# repetition penalty, and the penalty also works against code edits, which
+# mostly copy the prompt. So Stage 2 sets it to 1.0 (off). The model's other
+# defaults (temperature 0.7, top_k 20, top_p 0.8) stay. Empty keeps all of the
+# model's defaults, as in Stages 0 and 1.
+generationConfigOverride: '{"repetition_penalty": 1.0}'
 # Node disk used to cache the downloaded model. The 7B weights are about 15 GB,
 # so the old 10Gi limit would get the Pod evicted mid-download.
 modelCacheSizeLimit: 30Gi
