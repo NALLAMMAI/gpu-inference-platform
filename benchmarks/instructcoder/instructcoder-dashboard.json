@@ -23,6 +23,27 @@
         "hide": 0
       },
       {
+        "name": "settings",
+        "type": "query",
+        "label": "vLLM settings",
+        "description": "Pick one to list only its runs. Runs from before settings were recorded have no settings label and show only under All.",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(instructcoder_succeeded, settings)",
+          "refId": "settings"
+        },
+        "definition": "label_values(instructcoder_succeeded, settings)",
+        "includeAll": true,
+        "allValue": ".*",
+        "refresh": 2,
+        "sort": 1,
+        "current": {},
+        "hide": 0
+      },
+      {
         "name": "run_id",
         "type": "query",
         "label": "Run",
@@ -31,10 +52,10 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(instructcoder_succeeded, run_id)",
+          "query": "label_values(instructcoder_succeeded{settings=~\"$settings\"}, run_id)",
           "refId": "run_id"
         },
-        "definition": "label_values(instructcoder_succeeded, run_id)",
+        "definition": "label_values(instructcoder_succeeded{settings=~\"$settings\"}, run_id)",
         "refresh": 2,
         "sort": 2,
         "current": {},

@@ -78,16 +78,23 @@ jobs:
             fi
             echo "Experiment settings: $VALUES_FILE"
             cat "$VALUES_FILE"
+            SETTINGS_NAME=$(basename "$VALUES_FILE" .yaml)
           else
             echo "No values_file: deploying the baseline from helm/vllm/values.yaml."
+            SETTINGS_NAME=baseline
           fi
+          # Recorded on the vLLM pod, so benchmark results can name the settings they ran against.
+          echo "Settings name: $SETTINGS_NAME"
+          echo "SETTINGS_NAME=$SETTINGS_NAME" >> "$GITHUB_ENV"
 
       - name: Validate and render vLLM chart
         env:
           VALUES_FILE: ${{ inputs.values_file }}
         run: |
-          helm lint helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"}
-          helm template learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} > /tmp/vllm-rendered.yaml
+          helm lint helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} --set-string settingsName="$SETTINGS_NAME"
+          helm template learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} \
+            --set-string settingsName="$SETTINGS_NAME" > /tmp/vllm-rendered.yaml
+          grep 'vllm-settings:' /tmp/vllm-rendered.yaml
           echo "vLLM arguments:"
           grep -A 30 'args:' /tmp/vllm-rendered.yaml | sed -n '1,/env:/p'
 
@@ -96,7 +103,9 @@ jobs:
       - name: Deploy vLLM to GPU
         env:
           VALUES_FILE: ${{ inputs.values_file }}
-        run: helm upgrade --install learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} --wait --timeout 30m
+        run: |
+          helm upgrade --install learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} \
+            --set-string settingsName="$SETTINGS_NAME" --wait --timeout 30m
 
       - name: Show vLLM Pod and Service
         run: |

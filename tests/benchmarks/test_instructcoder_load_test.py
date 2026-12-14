@@ -82,6 +82,7 @@ def test_run_writes_results_and_pushes_each_level(tmp_path, fake_vllm_server, fa
     salts = {r["run"]["cache_salt"] for r in levels}
     assert len(salts) == 2 and all(s.startswith("test-run-vllm-") for s in salts)
     assert (out / "summary.csv").read_text().startswith("concurrency,")
+    assert all(r["run"]["vllm_settings"] is None for r in levels)
 
     # One push per finished level; each replaces the group with every level so far.
     assert [path for path, _ in received] == ["job/instructcoder_benchmark/run_id/test-run/target/vllm"] * 2
@@ -201,6 +202,39 @@ def test_rate_mode_writes_rate_files_and_pushes_rate_labels(tmp_path, fake_vllm_
     assert 'instructcoder_succeeded{rate="50"} 6' in last
     assert 'instructcoder_succeeded{rate="100"} 6' in last
     assert "concurrency=" not in last
+
+
+def test_settings_name_is_recorded_and_pushed_as_a_label(tmp_path, fake_vllm_server, fast_vllm, serve):
+    load_test = _load_script()
+    received = []
+    pushgateway = serve(_fake_pushgateway(received))
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--concurrency", "1",
+        "--num-requests", "2",
+        "--max-tokens", "8",
+        "--target", "vllm",
+        "--run-id", "test-run",
+        "--settings", "spec-ngram-k3",
+        "--pushgateway", pushgateway.url,
+    )  # fmt: skip
+
+    assert asyncio.run(load_test.main_async(args)) == 0
+
+    record = json.loads((tmp_path / "out" / "concurrency-1.json").read_text())
+    assert record["run"]["vllm_settings"] == "spec-ngram-k3"
+    assert [path for path, _ in received] == [
+        "job/instructcoder_benchmark/run_id/test-run/target/vllm/settings/spec-ngram-k3"
+    ]
+
+
+def test_settings_name_must_be_a_label(tmp_path):
+    load_test = _load_script()
+    for bad in ("", "k3/../x", "a b"):
+        with pytest.raises(SystemExit):
+            _args(load_test, tmp_path, "--settings", bad)
 
 
 def test_rate_must_be_positive_numbers(tmp_path, capsys):

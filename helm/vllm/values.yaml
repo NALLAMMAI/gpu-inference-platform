@@ -38,3 +38,9 @@ resources:
 # baseline. Experiments set them in helm/vllm/experiments/*.yaml, passed to the
 # Deploy vLLM workflow's values_file input.
 extraArgs: []
+
+# Name of these vLLM settings, recorded on the vLLM pod (annotation
+# vllm-settings) so benchmark results can say what they ran against. The
+# Deploy vLLM workflow sets it to the experiment file's name, for example
+# spec-ngram-k3; without an experiment file it stays baseline.
+settingsName: baseline

@@ -35,7 +35,13 @@ Run **Run InstructCoder Benchmark** (`.github/workflows/run-instructcoder-benchm
 
 Stage 1 used `rate=3,3.5,4,4.5,5` and `duration_s=600`.
 
-Watch a run in Grafana. Import [`instructcoder-dashboard.json`](instructcoder-dashboard.json) and pick the run ID (`ic-l4-<workflow run id>`):
+The workflow benchmarks whatever vLLM is running. Before the load test it reads the vLLM pod and writes **`vllm-settings.json`** next to the results:
+- the settings name: `baseline`, or the experiment file's name (such as `spec-ngram-k3`) that Deploy vLLM put on the pod;
+- the image, every vLLM argument, and the node and machine type.
+
+The name is also saved in each level's file (`run.vllm_settings`) and pushed to the Pushgateway as the `settings` label. Runs before Stage 2 don't have it.
+
+Watch a run in Grafana. Import [`instructcoder-dashboard.json`](instructcoder-dashboard.json) and pick the run ID (`ic-l4-<workflow run id>`). The "vLLM settings" menu narrows the run list to one setting:
 - concurrency runs fill the top section,
 - rate runs fill the "Rate runs" section.
 
@@ -43,7 +49,7 @@ To try the script locally against the fake vLLM (no GPU; the numbers mean nothin
 
 ## Validation
 
-After the load test, the workflow runs [`validate.py`](validate.py) and writes three files next to the results:
+After the load test, the workflow runs [`validate.py`](validate.py) and writes three files next to the results. The report starts with the vLLM settings from `vllm-settings.json`, or says they weren't recorded.
 
 - **`validation.md`:** PASS / NOTE / FAIL for each level:
   - every request succeeded,
