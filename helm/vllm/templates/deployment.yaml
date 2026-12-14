@@ -41,6 +41,10 @@ spec:
             - {{ .Values.maxModelLen | quote }}
             - --gpu-memory-utilization
             - {{ .Values.gpuMemoryUtilization | quote }}
+            {{- with .Values.generationConfigOverride }}
+            - --override-generation-config
+            - {{ . | quote }}
+            {{- end }}
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
