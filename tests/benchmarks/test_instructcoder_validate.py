@@ -93,15 +93,16 @@ def test_short_level_fails_the_sample_size_check():
 
 
 def _fake_prometheus(values: dict, seen: list):
-    """Answers each query with the value of the first key it contains."""
+    """Answers each query with the value of the first key it contains, or no data."""
     app = FastAPI()
 
     @app.get("/api/v1/query")
     async def query(request: Request):
         q = request.query_params["query"]
         seen.append((q, float(request.query_params["time"])))
-        value = next(v for k, v in values.items() if k in q)
-        return {"status": "success", "data": {"resultType": "vector", "result": [{"value": [0, str(value)]}]}}
+        value = next((v for k, v in values.items() if k in q), None)
+        result = [] if value is None else [{"value": [0, str(value)]}]
+        return {"status": "success", "data": {"resultType": "vector", "result": result}}
 
     return app
 
@@ -118,7 +119,8 @@ def test_server_checks_agree_and_disagree(serve):
         checks = _by_name(validate.server_checks(level, client, good.url, answers))
     assert {c.status for c in checks.values()} == {"PASS"}
     # Every answer is kept, with its query and window, for checking later.
-    assert [a["value"] for a in answers] == [0.19, 0.081, 4.1]
+    # The last query finds no speculative-decoding data: it was off, so no check for it.
+    assert [a["value"] for a in answers] == [0.19, 0.081, 4.1, None]
     assert {a["level"] for a in answers} == {"rate=4"}
     assert answers[0]["window_end"] == level.run["started_at"] + level.summary["steady_to_s"]
     assert "time_to_first_token" in answers[0]["query"]
@@ -132,6 +134,36 @@ def test_server_checks_agree_and_disagree(serve):
         checks = _by_name(validate.server_checks(level, client, bad.url))
     # Client TTFT below the server's, TPOT 60% off, and half the requests in flight: all wrong.
     assert {c.status for c in checks.values()} == {"FAIL"}
+
+
+SERVER_AGREES = {"time_to_first": 0.19, "per_output": 0.081, "num_requests": 4.1}
+
+
+def test_speculative_decoding_is_a_note_with_acceptance(serve):
+    import httpx
+
+    level = _level(_results(n=600))
+    # 10,000 tokens guessed in 4,000 guesses, 6,000 accepted, 15,000 output tokens.
+    spec = {"draft_tokens": 10000, "accepted_tokens": 6000, "num_drafts": 4000, "generation_tokens": 15000}
+    prom = serve(_fake_prometheus({**SERVER_AGREES, **spec}, []))
+    with httpx.Client() as client:
+        checks = _by_name(validate.server_checks(level, client, prom.url))
+    note = checks["speculative decoding"]
+    assert note.status == "NOTE"
+    assert note.detail == (
+        "60% of guessed tokens accepted; 1.50 tokens accepted per guess; "
+        "40% of output tokens came from guesses"
+    )
+
+
+def test_speculative_decoding_on_with_no_guesses(serve):
+    import httpx
+
+    level = _level(_results(n=600))
+    prom = serve(_fake_prometheus({**SERVER_AGREES, "draft_tokens": 0}, []))
+    with httpx.Client() as client:
+        checks = _by_name(validate.server_checks(level, client, prom.url))
+    assert checks["speculative decoding"].detail == "on, but no tokens were guessed"
 
 
 def test_server_checks_skip_a_run_without_a_start_time():
@@ -235,7 +267,7 @@ def test_main_saves_the_prometheus_answers(tmp_path, serve):
 
     data = json.loads(saved.read_text())
     assert data["prometheus"] == prom.url
-    assert [a["value"] for a in data["answers"]] == [0.19, 0.081, 4.1]
+    assert [a["value"] for a in data["answers"]] == [0.19, 0.081, 4.1, None]
 
 
 def test_scores_have_one_row_per_request_and_no_text():
