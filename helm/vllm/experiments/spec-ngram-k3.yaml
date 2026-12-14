@@ -1,0 +1,8 @@
+# Stage 2: prompt-lookup (ngram) speculative decoding, 3 guessed tokens per step.
+# The guesses are copied from the prompt: vLLM finds the last 2-4 generated
+# tokens in the prompt and proposes the tokens that followed them there. The
+# model checks all 3 in one step and keeps those it would have written itself.
+# Deploy with the Deploy vLLM workflow, values_file set to this file's path.
+extraArgs:
+  - --speculative-config
+  - '{"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 4, "prompt_lookup_min": 2}'

@@ -24,6 +24,8 @@ jobs:
       - uses: azure/setup-helm@v4.3.0
       - run: helm lint helm/vllm
       - run: helm template learning helm/vllm > /dev/null
+      - name: Render vLLM with each experiment settings file
+        run: for f in helm/vllm/experiments/*.yaml; do helm lint helm/vllm -f "$f" && helm template learning helm/vllm -f "$f" > /dev/null || exit 1; done
       - run: helm lint helm/gateway
       - run: helm template learning-gateway helm/gateway > /dev/null
   python:
