@@ -33,3 +33,8 @@ resources:
   limits:
     memory: 14Gi
     nvidia.com/gpu: 1
+# Extra vLLM command-line arguments, one list item per word, added after the
+# arguments above. Empty here, so the default deployment is the Stage 1
+# baseline. Experiments set them in helm/vllm/experiments/*.yaml, passed to the
+# Deploy vLLM workflow's values_file input.
+extraArgs: []

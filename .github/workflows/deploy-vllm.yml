@@ -7,6 +7,11 @@ on:
         description: 'Type DEPLOY_VLLM to deploy a GPU inference Pod (requires running billable L4 node)'
         required: true
         type: string
+      values_file:
+        description: 'Optional experiment settings, e.g. helm/vllm/experiments/spec-ngram-k3.yaml. Empty deploys the baseline.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -60,13 +65,38 @@ jobs:
             -o jsonpath='{.items[*].status.allocatable.nvidia\.com/gpu}'
           echo
 
-      - name: Validate and render vLLM chart
+      - name: Check the experiment settings file
+        env:
+          VALUES_FILE: ${{ inputs.values_file }}
         run: |
-          helm lint helm/vllm
-          helm template learning helm/vllm > /tmp/vllm-rendered.yaml
+          # Only files in helm/vllm/experiments/ are allowed, so the input can't
+          # point Helm at anything else.
+          if [ -n "$VALUES_FILE" ]; then
+            if ! [[ "$VALUES_FILE" =~ ^helm/vllm/experiments/[a-z0-9-]+\.yaml$ ]] || [ ! -f "$VALUES_FILE" ]; then
+              echo "::error::values_file must be an existing helm/vllm/experiments/<name>.yaml file, got: $VALUES_FILE"
+              exit 1
+            fi
+            echo "Experiment settings: $VALUES_FILE"
+            cat "$VALUES_FILE"
+          else
+            echo "No values_file: deploying the baseline from helm/vllm/values.yaml."
+          fi
 
+      - name: Validate and render vLLM chart
+        env:
+          VALUES_FILE: ${{ inputs.values_file }}
+        run: |
+          helm lint helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"}
+          helm template learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} > /tmp/vllm-rendered.yaml
+          echo "vLLM arguments:"
+          grep -A 30 'args:' /tmp/vllm-rendered.yaml | sed -n '1,/env:/p'
+
+      # Without values_file, the upgrade goes back to values.yaml alone, which
+      # undoes any earlier experiment.
       - name: Deploy vLLM to GPU
-        run: helm upgrade --install learning helm/vllm --wait --timeout 30m
+        env:
+          VALUES_FILE: ${{ inputs.values_file }}
+        run: helm upgrade --install learning helm/vllm ${VALUES_FILE:+-f "$VALUES_FILE"} --wait --timeout 30m
 
       - name: Show vLLM Pod and Service
         run: |

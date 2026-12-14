@@ -1,0 +1,7 @@
+# Stage 2: prompt-lookup (ngram) speculative decoding, 5 guessed tokens per step.
+# Same as spec-ngram-k3.yaml with more guesses: more tokens per step when the
+# guesses are right, more wasted work when they are wrong.
+# Deploy with the Deploy vLLM workflow, values_file set to this file's path.
+extraArgs:
+  - --speculative-config
+  - '{"method": "ngram", "num_speculative_tokens": 5, "prompt_lookup_max": 4, "prompt_lookup_min": 2}'

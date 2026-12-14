@@ -114,8 +114,10 @@ These remain useful for learning and troubleshooting:
 | --- | --- | --- |
 | 1 | [Terraform Apply (CPU-only GKE)](.github/workflows/terraform-apply.yml) | `DEPLOY_CPU_ONLY` |
 | 2 | [Scale NVIDIA L4 GPU Node Pool](.github/workflows/terraform-scale-gpu.yml) | GPU count `1`; confirmation `SCALE_GPU` |
-| 3 | [Deploy vLLM](.github/workflows/deploy-vllm.yml) | `DEPLOY_VLLM` |
+| 3 | [Deploy vLLM](.github/workflows/deploy-vllm.yml) | `DEPLOY_VLLM`; optional `values_file` (see below) |
 | 4 | [Deploy FastAPI Gateway](.github/workflows/deploy-gateway.yml) | Manually dispatch |
+
+**vLLM experiments:** Deploy vLLM's `values_file` input takes a file from [`helm/vllm/experiments/`](helm/vllm/experiments/), such as `helm/vllm/experiments/spec-ngram-k3.yaml`. Its `extraArgs` are added to vLLM's arguments. Running the workflow again with `values_file` empty goes back to the baseline in `helm/vllm/values.yaml`. Not yet run on the cluster.
 
 **Prerequisites:** A GCP project with billing enabled, the needed GKE/Compute APIs and GPU quotas, the preconfigured GitHub repository variables (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `TF_STATE_BUCKET`), authorized Workload Identity Federation, and an existing GCS bucket for Terraform state, whose name is set in `TF_STATE_BUCKET`. For `zone=auto`, the workflow's service account also needs `compute.reservations.create`, `.delete`, `.get` and `.list` (for example a small custom role).
 

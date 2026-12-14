@@ -26,6 +26,7 @@ fmt: ## Apply ruff fixes and formatting
 helm-check: ## Lint and render both Helm charts (needs helm)
 	helm lint helm/vllm
 	helm template learning helm/vllm > /dev/null
+	for f in helm/vllm/experiments/*.yaml; do helm lint helm/vllm -f $$f && helm template learning helm/vllm -f $$f > /dev/null || exit 1; done
 	helm lint helm/gateway
 	helm template learning-gateway helm/gateway > /dev/null
 
