@@ -21,7 +21,9 @@ With --prometheus, over each level's steady window (--save-prometheus keeps the 
 answers, so they can be checked after the cluster and its Prometheus are gone):
 - vLLM's own mean TTFT and time per output token agree with the client's. The client
   should see slightly more (network, the gateway, streaming), never less;
-- the average number of requests in flight agrees with vLLM's running + waiting.
+- the average number of requests in flight agrees with vLLM's running + waiting;
+- with speculative decoding on, a NOTE with its share of guessed tokens accepted, tokens
+  accepted per guess, and share of output tokens that came from guesses.
 
 Output checks, when the run saved the generated text (load_test.py --save-outputs):
 - share of replies with a python code block, and share whose code parses;
@@ -277,7 +279,36 @@ def server_checks(
                 f"average {c:.1f} client, {server_in_flight:.1f} vLLM (running + waiting)",
             )
         )
+
+    out += speculative_decoding(ask, check, job, w)
     return out
+
+
+def speculative_decoding(ask, check, job: str, w: str) -> list[Check]:
+    """How well speculative decoding's guesses did, as a NOTE. Nothing when it is off.
+
+    vLLM exports these counters only when speculative decoding is on, so no data means off.
+    """
+
+    def total(name: str, metric: str) -> float | None:
+        return ask(name, f"sum(increase({metric}{job}[{w}]))")
+
+    guessed = total("speculative tokens guessed", "vllm:spec_decode_num_draft_tokens_total")
+    if guessed is None:
+        return []
+    if guessed == 0:
+        return [check("speculative decoding", "NOTE", "on, but no tokens were guessed")]
+    accepted = total("speculative tokens accepted", "vllm:spec_decode_num_accepted_tokens_total")
+    guesses = total("speculative guesses", "vllm:spec_decode_num_drafts_total")
+    output = total("output tokens", "vllm:generation_tokens_total")
+    if accepted is None:
+        return [check("speculative decoding", "NOTE", "no accepted-token data in the window")]
+    parts = [f"{accepted / guessed:.0%} of guessed tokens accepted"]
+    if guesses:
+        parts.append(f"{accepted / guesses:.2f} tokens accepted per guess")
+    if output:
+        parts.append(f"{accepted / output:.0%} of output tokens came from guesses")
+    return [check("speculative decoding", "NOTE", "; ".join(parts))]
 
 
 def extract_code(text: str | None) -> str | None:

@@ -1438,6 +1438,149 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Speculative decoding: guessed tokens accepted (%)",
+      "description": "Share of guessed tokens the model accepted, per minute. Higher means more tokens per step. Empty when speculative decoding is off (vLLM exports these metrics only when it is on).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 84
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "100 * rate(vllm:spec_decode_num_accepted_tokens_total{job=\"learning-vllm\"}[1m]) / rate(vllm:spec_decode_num_draft_tokens_total{job=\"learning-vllm\"}[1m])",
+          "legendFormat": "accepted",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Speculative decoding: tokens accepted per guess",
+      "description": "Average guessed tokens accepted each time vLLM made a guess, per minute. The step also adds the model's own token, so a guess gives this plus one. Empty when speculative decoding is off (vLLM exports these metrics only when it is on).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 84
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "rate(vllm:spec_decode_num_accepted_tokens_total{job=\"learning-vllm\"}[1m]) / rate(vllm:spec_decode_num_drafts_total{job=\"learning-vllm\"}[1m])",
+          "legendFormat": "accepted per guess",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Speculative decoding: accepted by guess position (%)",
+      "description": "For each position in a guess (0 = first guessed token), the share of guesses whose token at that position was accepted. Later positions are accepted less often. Empty when speculative decoding is off (vLLM exports these metrics only when it is on).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 84
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "100 * sum by (position) (rate(vllm:spec_decode_num_accepted_tokens_per_pos_total{job=\"learning-vllm\"}[1m])) / ignoring(position) group_left sum(rate(vllm:spec_decode_num_drafts_total{job=\"learning-vllm\"}[1m]))",
+          "legendFormat": "position {{position}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      }
     }
   ]
 }

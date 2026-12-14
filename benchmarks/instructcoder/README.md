@@ -53,6 +53,7 @@ After the load test, the workflow runs [`validate.py`](validate.py) and writes t
   - requests did not pile up,
   - retried requests are listed as a NOTE.
 - **Client vs vLLM:** the client's TTFT, time per token and requests in flight are compared with vLLM's own Prometheus histograms over the same window. **`validation-prometheus.json`** keeps every query and answer, so this can be checked after the cluster is gone.
+- **Speculative decoding** (only when it's on): a NOTE with the share of guessed tokens accepted, tokens accepted per guess, and the share of output tokens that came from guesses. The dashboard's "Live during the run" section shows the same over time, plus acceptance by guess position.
 - **Outputs:**
   - each edit is in a code block,
   - each edit parses,
