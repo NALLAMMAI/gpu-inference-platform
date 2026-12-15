@@ -92,6 +92,13 @@ def test_short_level_fails_the_sample_size_check():
     assert checks["steady sample size"].status == "FAIL"
 
 
+def test_short_concurrency_level_is_only_a_note():
+    lv = _level(_results(n=40))
+    lv = validate.Level(lv.target, "concurrency=1", 1, lv.run, lv.summary, lv.results)
+    checks = _by_name(validate.measurement_checks(lv))
+    assert checks["steady sample size"].status == "NOTE"
+
+
 def _fake_prometheus(values: dict, seen: list):
     """Answers each query with the value of the first key it contains, or no data."""
     app = FastAPI()

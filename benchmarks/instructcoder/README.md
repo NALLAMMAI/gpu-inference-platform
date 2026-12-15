@@ -54,7 +54,7 @@ After the load test, the workflow runs [`validate.py`](validate.py) and writes t
 - **`validation.md`:** PASS / NOTE / FAIL for each level:
   - every request succeeded,
   - few answers were cut off at `max_tokens`,
-  - enough steady-state requests for a p95,
+  - enough steady-state requests for a p95 (a fail at a rate level, only a note at a concurrency level, where short runs such as 64 requests at concurrency 1 are deliberate),
   - the client sent on time,
   - requests did not pile up,
   - retried requests are listed as a NOTE.
