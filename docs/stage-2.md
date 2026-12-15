@@ -1,6 +1,6 @@
 # Stage 2: speed up each edit and fit more users on one L4
 
-Status: **in progress.** Part 1, prompt-lookup speculative decoding, ran on December 14–15, 2026. FP8, prefix caching, scheduler limits and diff output are still to do.
+Status: **in progress.** Part 1, prompt-lookup speculative decoding, ran on December 14–15, 2026, and part 2, [FP8 weights](#part-2-fp8-weights), on December 15. FP8 KV cache, prefix caching, scheduler limits and diff output are still to do.
 
 ## Problem
 
@@ -82,3 +82,87 @@ With the penalty off and k3, one L4 serves **6.5 code-edit requests per second w
 - **k3 vs k5:** k5 is 15% faster for one user, k3 has 5–7% lower p95 time per token at 7–7.5 req/s and lower TTFT under load. Both fit the same load. The deployment target is a shared server, so **k3 is the setting to keep**. k4 wasn't tested.
 - **Memory:** 13% less KV cache, which didn't limit these loads.
 - **Workload:** the gain depends on edits copying their input. No quality cost was measured.
+
+## Part 2: FP8 weights
+
+### Fix
+
+**`--quantization fp8`:** vLLM converts the model's weights from BF16 (16 bits) to FP8 (8 bits) when it loads them, so each step reads half as many bytes, and the L4 can do the maths in FP8. The KV cache stays BF16. Two settings, in [`helm/vllm/experiments/`](../helm/vllm/experiments/):
+
+- **fp8:** FP8 weights alone
+- **k3 + fp8:** FP8 weights with k3 speculative decoding
+
+Unlike speculative decoding, FP8 changes the model's outputs: each weight is rounded to 3 bits of precision instead of 7.
+
+### Observed
+
+All runs on December 15, 2026, vLLM direct, single trials. They ran on a different GPU node and zone from part 1 (us-east4-c instead of us-central1-b); part 1's two nodes differed by up to 3%.
+
+**At start-up:** the model takes 8.1 GiB of GPU memory instead of about 15, and the KV cache holds 206,288 tokens instead of 93,840 (194,016 with k3).
+
+**One user (concurrency 1):**
+
+| | Baseline | k3 | fp8 | k3 + fp8 |
+| --- | ---: | ---: | ---: | ---: |
+| Mean time per token (ms) | 58.5 | 25.6 | 35.0 | 15.2 |
+| Median time per edit (s) | 8.2 | 3.4 | 4.8 | 1.9 |
+| Output tokens/s | 17.0 | 36.3 | 28.4 | 60.8 |
+| p95 TTFT (ms) | 108 | 105 | 74 | 73 |
+
+**Under load, steady-state p95 time per output token (ms), SLO ≤ 100:**
+
+| Rate (req/s) | Baseline | k3 | fp8 | k3 + fp8 |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 93.6 | 62.4 | 50.4 | 33.5 |
+| 5 | 97.5 | 66.0 | 52.4 | 34.8 |
+| 5.5 | 119.8 | 75.8 | 57.7 | 36.7 |
+| 6.5 | 137.8 | 89.5 | 61.2 | 40.2 |
+| 7.5 | | 128.7 | 77.6 | 47.8 |
+| 8.5 | | | 87.2 | 56.0 |
+| 9 | | | 103.9 | 60.1 |
+| 9.5 | | | 148.6 | 70.7 |
+| 10 | | | | 76.2 |
+| 11 | | | | 114.9 |
+| 12 | | | | 207.4 |
+
+- **No request failed in any run.** p95 TTFT stayed under 500 ms up to 11 req/s; every level that failed the SLO failed on time per token.
+- **k3 + fp8 tops out at about 11.3 req/s.** At 12 and 13 req/s it still completed only 11.3 per second, the queue grew to over 1,000 requests, and p95 TTFT reached 3.5 s and 53 s.
+- **Memory was never the limit:** at fp8's breaking rate the KV cache peaked at 28% full, and no request waited.
+- **Acceptance is the same as with BF16:** k3 + fp8 accepts 73–75% of its guessed tokens at every load.
+- **FP8 changes about a quarter of the edits.** 72–73% of edits are identical to BF16's at every rate tested, for fp8 vs the baseline and for k3 + fp8 vs k3. The others are mostly close (mean similarity about 0.9), but a few are quite different (as low as 0.15). Parse rate (98.4%) and mean similarity to the reference (0.79–0.80) didn't change.
+- **With FP8, k3 changes edits too.** In principle speculative decoding doesn't change the output, and with BF16, 89% of k3's edits matched the baseline's at concurrency 1. With FP8 it's 77% (k3 + fp8 vs fp8), and 74–75% under load. Most likely FP8 rounding makes near-ties more common, so the different batch shapes speculative decoding uses tip more of them. Not verified.
+
+### Why
+
+- **One user:** each step reads the weights. FP8 halves that, so time per token drops 40%, not 50%: the rest of the step doesn't shrink. TTFT drops too, because reading the prompt is maths, which the L4 does faster in FP8. Speculative decoding can't speed that up.
+- **Under load:** every step is cheaper, so the batch can grow further before time per token reaches 100 ms. k3 then gets about 2.2 tokens per step on top, so the gains multiply.
+- **Edits change because of rounding:** at temperature 0 the model picks its top token. Where two tokens are nearly tied, FP8's small changes to the scores can swap them, and the rest of the edit follows a different path.
+
+These are the usual explanations and fit the numbers; we didn't profile the GPU.
+
+### Result
+
+One L4 serves **8.5 code-edit requests per second within the SLO with fp8, and 10 with k3 + fp8**, against 5 for the baseline: 70% more and twice as many. Each edit is about 4× faster for one user (1.9 s against 8.2 s), and 4× faster at 4 req/s (median 2.7 s against 10.8 s). fp8 breaks between 8.5 and 9 req/s, k3 + fp8 between 10 and 11.
+
+### Tradeoff
+
+- **Quality is not measured, only checked coarsely.** Parse rate and similarity to the reference can't see a small loss in correctness, which lower precision would be expected to cause. Measuring it needs tests that run the code.
+- **Outputs differ from BF16** for about a quarter of edits. If outputs must match BF16 exactly, k3 alone gives 30% more load with no change in principle.
+- **FP8 KV cache** (`--kv-cache-dtype fp8`) wasn't tested: memory wasn't the limit here. It fits Stage 3's larger model, where memory will be tight.
+
+### Runs
+
+| Settings | Load | Results | Grafana |
+| --- | --- | --- | --- |
+| fp8 | concurrency 1 | [`ic-l4-49589399842`](../benchmarks/instructcoder/results/ic-l4-49589399842/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/WgVao4ns0nMVl0dows56RWcMXZaz6QAa) |
+| fp8 | 4–6.5 req/s | [`ic-l4-49591642715`](../benchmarks/instructcoder/results/ic-l4-49591642715/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/FSQANCfmqvzxoFGUlRugsWYbFDVD9oai) |
+| fp8 | 7 and 7.5 req/s | [`ic-l4-49605408328`](../benchmarks/instructcoder/results/ic-l4-49605408328/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/iLyFP5tNm71JATHwkwcqVcJQHD1vg5pM) |
+| fp8 | 8 and 8.5 req/s | [`ic-l4-49610745150`](../benchmarks/instructcoder/results/ic-l4-49610745150/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/t0jsboIahee5XSANyUFqj887VFhK3ygp) |
+| fp8 | 9 and 9.5 req/s | [`ic-l4-49616024397`](../benchmarks/instructcoder/results/ic-l4-49616024397/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/P5mLCBW5X0T539byL0ABe3BaXwGtRPyO) |
+| k3 + fp8 | concurrency 1 | [`ic-l4-49623216818`](../benchmarks/instructcoder/results/ic-l4-49623216818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/NBgp15dwaZqPMU1K2iEjYebQpVXzVkCI) |
+| k3 + fp8 | 4–6.5 req/s | [`ic-l4-49624279190`](../benchmarks/instructcoder/results/ic-l4-49624279190/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/EwMPlH27vFVXIfFhbOKODvgGdNY0EGW4) |
+| k3 + fp8 | 7 and 7.5 req/s | [`ic-l4-49637248616`](../benchmarks/instructcoder/results/ic-l4-49637248616/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/VboNz8xFCdx3X0UwuMddNkf3OG5EwzpS) |
+| k3 + fp8 | 8 and 8.5 req/s | [`ic-l4-49642396864`](../benchmarks/instructcoder/results/ic-l4-49642396864/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/E13jALlS7hlmYe81UYg1IvxiZfpisRMs) |
+| k3 + fp8 | 9 and 9.5 req/s | [`ic-l4-49647465577`](../benchmarks/instructcoder/results/ic-l4-49647465577/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/hVYPytgu7IAbSwxnPXweCVpx7uzVCIKh) |
+| k3 + fp8 | 10 and 11 req/s | [`ic-l4-49652786818`](../benchmarks/instructcoder/results/ic-l4-49652786818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/qyKpPFekI7tvNiDbXQ2X7JZChwUCfxgo) |
+| k3 + fp8 | 12 and 13 req/s | [`ic-l4-49657957945`](../benchmarks/instructcoder/results/ic-l4-49657957945/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/gpinDzX7Gt9mJkmbAGRl1IQO8FlAw7vk) |

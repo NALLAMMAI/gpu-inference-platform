@@ -1,0 +1,28 @@
+{
+  "name": "spec-ngram-k3-fp8",
+  "image": "vllm/vllm-openai:v0.11.0",
+  "image_id": "docker.io/vllm/vllm-openai@sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c",
+  "args": [
+    "--model",
+    "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "--host",
+    "0.0.0.0",
+    "--port",
+    "8000",
+    "--max-model-len",
+    "8192",
+    "--gpu-memory-utilization",
+    "0.9",
+    "--override-generation-config",
+    "{\"repetition_penalty\": 1.0}",
+    "--quantization",
+    "fp8",
+    "--speculative-config",
+    "{\"method\": \"ngram\", \"num_speculative_tokens\": 3, \"prompt_lookup_max\": 4, \"prompt_lookup_min\": 2}"
+  ],
+  "pod": "learning-vllm-7989f55945-4tx82",
+  "pod_started_at": "2026-12-15T18:59:15Z",
+  "node": "gke-gpu-inference-learnin-gpu-l4-pool-e3b707fe-jjkr",
+  "machine_type": "g2-standard-4",
+  "accelerator": "nvidia-l4"
+}
