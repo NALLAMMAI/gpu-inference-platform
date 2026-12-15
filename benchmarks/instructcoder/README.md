@@ -32,8 +32,9 @@ Run **Run InstructCoder Benchmark** (`.github/workflows/run-instructcoder-benchm
 | `targets` | `vllm,gateway` | Both (same requests), or one |
 | `cooldown` | 120 | Seconds between levels and between targets |
 | `save_outputs` | true | Save the generated text so the edits can be checked |
+| `stop_after_breaks` | 0 | Stop once this many levels break the SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms, no failures); 0 runs every level. The gateway then runs only the levels vLLM ran |
 
-Stage 1 used `rate=3,3.5,4,4.5,5` and `duration_s=600`.
+Stage 1 used `rate=3,3.5,4,4.5,5` and `duration_s=600`. To find a limit in one run, give a long list of rising rates and `stop_after_breaks=2`, for example `rate=4,5,6,7,8,9,10,11,12,13,14`. Each level takes about 12 minutes per target, and the run's time limit is 340 minutes, so with `targets=vllm,gateway` keep the list to what's likely to be needed.
 
 The workflow benchmarks whatever vLLM is running. Before the load test it reads the vLLM pod and writes **`vllm-settings.json`** next to the results:
 - the settings name: `baseline`, or the experiment file's name (such as `spec-ngram-k3`) that Deploy vLLM put on the pod;

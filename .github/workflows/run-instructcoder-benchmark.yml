@@ -54,6 +54,11 @@ on:
         required: false
         default: "120"
         type: string
+      stop_after_breaks:
+        description: "Stop once this many levels break the SLO (p95 TTFT 1 s, p95 per token 100 ms); 0 = run every level. The gateway then runs the levels vLLM ran"
+        required: false
+        default: "0"
+        type: string
 
 permissions:
   contents: read
@@ -66,7 +71,8 @@ jobs:
   benchmark:
     if: "${{ inputs.confirmation == 'RUN_INSTRUCTCODER_BENCHMARK' }}"
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # A level takes about 12 minutes per target; with stop_after_breaks, give a long list of rates.
+    timeout-minutes: 340
     permissions:
       contents: read
       id-token: write
@@ -80,6 +86,7 @@ jobs:
       SAVE_OUTPUTS: ${{ inputs.save_outputs }}
       NUM_REQUESTS: ${{ inputs.num_requests }}
       COOLDOWN: ${{ inputs.cooldown }}
+      STOP_AFTER_BREAKS: ${{ inputs.stop_after_breaks }}
     steps:
       - uses: actions/checkout@v4
       - name: Check inputs
@@ -91,6 +98,7 @@ jobs:
           [[ -z "$DURATION_S" || -n "$RATE" ]] || { echo "duration_s only applies with rate"; exit 1; }
           [[ "$NUM_REQUESTS" =~ ^[0-9]+$ ]] || { echo "bad num_requests: $NUM_REQUESTS"; exit 1; }
           [[ "$COOLDOWN" =~ ^[0-9]+$ ]] || { echo "bad cooldown: $COOLDOWN"; exit 1; }
+          [[ "$STOP_AFTER_BREAKS" =~ ^[0-9]+$ ]] || { echo "bad stop_after_breaks: $STOP_AFTER_BREAKS"; exit 1; }
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -197,13 +205,25 @@ jobs:
           for target in ${TARGETS//,/ }; do
             if [[ "$target" == vllm ]]; then url=http://127.0.0.1:8000; else url="$GATEWAY_URL"; fi
             echo "=== target=$target url=$url ==="
+            TARGET_LOAD=("${LOAD[@]}")
+            if [[ "$target" == vllm ]]; then
+              TARGET_LOAD+=(--stop-after-breaks "$STOP_AFTER_BREAKS")
+            elif [[ "$STOP_AFTER_BREAKS" != 0 && -f "$RESULTS/vllm/summary.csv" ]]; then
+              # The gateway runs the levels vLLM ran (its summary's first column), so both
+              # targets cover the same levels.
+              RAN=$(tail -n +2 "$RESULTS/vllm/summary.csv" | cut -d, -f1 | paste -sd, -)
+              if [[ -n "$RATE" ]]; then TARGET_LOAD=(--rate "$RAN"); else TARGET_LOAD=(--concurrency "$RAN"); fi
+              if [[ -n "$DURATION_S" ]]; then TARGET_LOAD+=(--duration-s "$DURATION_S"); fi
+              if [[ "$SAVE_OUTPUTS" == true ]]; then TARGET_LOAD+=(--save-outputs); fi
+              echo "gateway runs the levels vLLM ran: $RAN"
+            fi
             # Same seed for both targets, so both send the same requests.
             kubectl exec -n default "$POD" -- python3 "$REMOTE/load_test.py" \
               --url "$url" \
               --target "$target" \
               --run-id "$RUN_ID" \
               --settings "$SETTINGS" \
-              "${LOAD[@]}" \
+              "${TARGET_LOAD[@]}" \
               --num-requests "$NUM_REQUESTS" \
               --cooldown "$COOLDOWN" \
               --data-cache "$REMOTE/instructcoder-valid.json" \
