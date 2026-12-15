@@ -52,6 +52,11 @@ same requests, so without care later levels would skip most of the prompt work. 
 level therefore sends its own vLLM `cache_salt`, which keeps its cache entries apart
 from every other level's and run's (pass --no-cache-salt to turn this off).
 
+Finding the limit: with --stop-after-breaks N, the run stops after the level at which
+N levels have broken the SLO (steady p95 TTFT above --slo-ttft-ms, steady p95 time per
+output token above --slo-tpot-ms, a failed request, or no steady requests to judge by).
+Give a long list of rising rates and one run walks up them until the server breaks.
+
 Grafana: with --pushgateway, the summary of every finished level is pushed to a
 Prometheus Pushgateway, labelled with --run-id, --target and the concurrency (or rate).
 """
@@ -379,6 +384,12 @@ def summarize(
     }
 
 
+def breaks_slo(summary: dict, ttft_ms: float, tpot_ms: float) -> bool:
+    """True if a level misses the SLO, or has no steady requests to show it meets it."""
+    ttft, tpot = summary.get("steady_ttft_ms_p95"), summary.get("steady_tpot_ms_p95")
+    return summary["failed"] > 0 or ttft is None or tpot is None or ttft > ttft_ms or tpot > tpot_ms
+
+
 def level_label(summary: dict) -> tuple[str, str]:
     """("concurrency", "16") or ("rate", "2.5"): the level's Prometheus label and file name."""
     name = "concurrency" if "concurrency" in summary else "rate"
@@ -538,6 +549,7 @@ async def main_async(args: argparse.Namespace) -> int:
             await run_level(client, url, model, 1, warmup, args, salt("warmup"))
 
         summaries = []
+        broken = 0
         for n, level in enumerate(levels):
             # The same requests, in the same order, at every level.
             batch = [
@@ -567,6 +579,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 "max_tokens": args.max_tokens,
                 "temperature": args.temperature,
                 "ramp_s": args.ramp_s if mode == "rate" else None,
+                "stop_after_breaks": args.stop_after_breaks or None,
                 "started_at": round(started_at, 3),
                 "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
@@ -581,6 +594,13 @@ async def main_async(args: argparse.Namespace) -> int:
             )
             if args.pushgateway:
                 await push_summaries(client, args.pushgateway, run_id, args.target, summaries, args.settings)
+            if args.stop_after_breaks:
+                if breaks_slo(summary, args.slo_ttft_ms, args.slo_tpot_ms):
+                    broken += 1
+                    print(f"{name}={value} breaks the SLO ({broken} of {args.stop_after_breaks})")
+                if broken >= args.stop_after_breaks:
+                    print(f"Stopping: {broken} levels broke the SLO; skipped {levels[n + 1 :]}")
+                    break
             if args.cooldown and n + 1 < len(levels):
                 await asyncio.sleep(args.cooldown)
 
@@ -646,11 +666,23 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "recorded in each level's file and pushed as the settings label",
     )
     parser.add_argument(
+        "--stop-after-breaks",
+        type=int,
+        default=0,
+        help="stop once this many levels have broken the SLO (0: run every level)",
+    )
+    parser.add_argument("--slo-ttft-ms", type=float, default=1000, help="SLO: steady p95 TTFT in ms")
+    parser.add_argument(
+        "--slo-tpot-ms", type=float, default=100, help="SLO: steady p95 time per output token in ms"
+    )
+    parser.add_argument(
         "--no-cache-salt", action="store_true", help="let levels share vLLM's prefix cache (not comparable)"
     )
     args = parser.parse_args(argv)
     if not is_label(args.target):
         parser.error("--target may only use letters, digits, '-', '_' and '.'")
+    if args.stop_after_breaks < 0:
+        parser.error("--stop-after-breaks must be 0 or more")
     if args.settings is not None and not is_label(args.settings):
         parser.error("--settings may only use letters, digits, '-', '_' and '.'")
     if args.rate:

@@ -349,3 +349,53 @@ def test_summary_counts_retried_requests(tmp_path):
         for i, r in enumerate([0, 1, 0, 1])
     ]
     assert load_test.summarize(("rate", 4.0), results, 2.0, 0)["retried"] == 2
+
+
+def test_breaks_slo_on_a_slow_p95_a_failure_or_no_steady_requests():
+    load_test = _load_script()
+    ok = {"failed": 0, "steady_ttft_ms_p95": 300.0, "steady_tpot_ms_p95": 60.0}
+    assert not load_test.breaks_slo(ok, 1000, 100)
+    assert load_test.breaks_slo({**ok, "steady_tpot_ms_p95": 100.1}, 1000, 100)
+    assert load_test.breaks_slo({**ok, "steady_ttft_ms_p95": 1000.1}, 1000, 100)
+    assert load_test.breaks_slo({**ok, "failed": 1}, 1000, 100)
+    assert load_test.breaks_slo({**ok, "steady_tpot_ms_p95": None}, 1000, 100)
+
+
+def test_stops_after_the_given_number_of_broken_levels(tmp_path, fake_vllm_server, fast_vllm, capsys):
+    load_test = _load_script()
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--rate", "50,100,150,200",
+        "--num-requests", "4",
+        "--max-tokens", "8",
+        "--ramp-s", "0",
+        "--slo-tpot-ms", "0",
+        "--stop-after-breaks", "2",
+    )  # fmt: skip
+
+    assert asyncio.run(load_test.main_async(args)) == 0
+
+    out = tmp_path / "out"
+    assert sorted(p.name for p in out.glob("rate-*.json")) == ["rate-100.json", "rate-50.json"]
+    assert len((out / "summary.csv").read_text().splitlines()) == 3  # header + 2 levels
+    assert json.loads((out / "rate-50.json").read_text())["run"]["stop_after_breaks"] == 2
+    assert "skipped [150.0, 200.0]" in capsys.readouterr().out
+
+
+def test_every_level_runs_without_stop_after_breaks(tmp_path, fake_vllm_server, fast_vllm):
+    load_test = _load_script()
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--rate", "50,100,150",
+        "--num-requests", "4",
+        "--max-tokens", "8",
+        "--ramp-s", "0",
+        "--slo-tpot-ms", "0",
+    )  # fmt: skip
+
+    assert asyncio.run(load_test.main_async(args)) == 0
+    assert len(list((tmp_path / "out").glob("rate-*.json"))) == 3
