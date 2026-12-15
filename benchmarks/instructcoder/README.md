@@ -70,6 +70,8 @@ After the load test, the workflow runs [`validate.py`](validate.py) and writes t
 
 These checks show consistency under load, not correctness: similarity to a reference isn't a test that the edit works.
 
+**Comparing two settings' edits:** [`compare_outputs.py`](compare_outputs.py) pairs the requests of two runs by example (every run sends the same examples) and reports, per level both runs have, how many edits are identical, how similar the others are, and each run's parse rate and output length. It needs the full artifacts, with the text, so download them locally and don't commit them; they're kept for 30 days. Speculative decoding should leave the edits almost unchanged; FP8 rounds the weights and can change them.
+
 ## Results in this repository
 
 The workflow uploads two artifacts. Commit only `instructcoder-benchmark-<run id>-for-repo`: [`strip_outputs.py`](strip_outputs.py) makes it by setting every generated `output` to null and gzip-compressing the per-request files (`concurrency-*.json.gz`, `rate-*.json.gz`, `validation-scores.csv.gz`), which makes them about 7 times smaller. `validate.py` reads the compressed files directly. The generated edits copy InstructCoder code, which this repository doesn't publish, and some contain credential-like strings that GitHub's secret scanning blocks. The full artifact, with the text, is kept for 30 days.

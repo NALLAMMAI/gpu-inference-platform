@@ -1,0 +1,9 @@
+# Stage 2: FP8 weights, no speculative decoding. vLLM converts the BF16 weights to
+# FP8 (8-bit floating point) as it loads the model, so the same model download is
+# used. Each step reads about half the bytes (about 7.6 GB instead of 15 GB) and the
+# freed memory goes to the KV cache. FP8 rounds every weight, so unlike speculative
+# decoding it can change the outputs: compare them with the baseline's.
+# Deploy with the Deploy vLLM workflow, values_file set to this file's path.
+extraArgs:
+  - --quantization
+  - fp8
