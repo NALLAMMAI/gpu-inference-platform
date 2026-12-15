@@ -1,0 +1,5 @@
+rate,requests,succeeded,failed,retried,wall_time_s,requests_per_s,output_tokens_per_s,ttft_ms_p50,ttft_ms_p95,tpot_ms_mean,tpot_ms_p95,latency_s_p50,latency_s_p95,prompt_tokens_p50,prompt_tokens_p95,completion_tokens_p50,completion_tokens_p95,finish_length,max_in_flight,steady_in_flight_mean,send_lag_ms_p95,send_lag_ms_max,steady_from_s,steady_to_s,steady_requests,steady_ttft_ms_p50,steady_ttft_ms_p95,steady_tpot_ms_mean,steady_tpot_ms_p95,steady_latency_s_p50,steady_latency_s_p95
+3.5,2100,2100,0,0,641.12,3.276,521.8,177.78,258.48,80.32,84.8,11.17,27.33,164,297,138,337,1,60,43.8,2.19,20.3,30,622.561,1959,178.44,258.94,80.65,84.91,11.14,27.33
+4.0,2400,2400,0,0,591.24,4.059,644.1,195.5,294.45,89.07,99.78,12.23,30.19,165,297,138,335,1,91,60.5,4.6,44.51,30,567.588,2224,197.07,296.82,89.59,99.92,12.24,30.43
+4.5,2700,2700,0,0,612.13,4.411,695.2,204.77,318.32,92.29,100.39,12.78,30.71,164,297,138,331,1,92,67.0,5.29,25.14,30,590.96,2484,205.06,319.53,92.78,100.92,12.74,31.27
+5.0,3000,3000,0,0,635.88,4.718,742.8,215.75,322.99,97.19,106.47,13.46,32.84,164,294,137,334,1,114,76.9,6.62,27.42,30,609.213,2800,217.32,325.45,98.15,106.8,13.52,32.98

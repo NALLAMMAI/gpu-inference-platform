@@ -76,7 +76,10 @@ The workflow uploads two artifacts. Commit only `instructcoder-benchmark-<run id
 
 ## Runs
 
-All runs are single trials.
+Stage 0 and 1 runs are single trials. In Stage 2, the baseline is a single trial and k3 and k5 were each run twice, on December 14 and 15. Stage 2 runs before December 15 were validated before concurrency levels got a NOTE for fewer than 100 steady requests, so their 64-request concurrency-1 reports show that check as FAIL. The three penalty-on runs are labelled `baseline` and `spec-ngram-k3` in `vllm-settings.json` and on the dashboard, like the later runs: the label records the experiment file, not the sampling defaults.
+
+The Stage 2 folders hold each run's `summary.csv`, `vllm-settings.json`, `validation.md` and `validation-prometheus.json`. The per-request files (`concurrency-*.json`, `rate-*.json`, `validation-scores.csv`) are not committed yet; they'll be added compressed.
+
 
 | Stage | Run | Load | Target | Results | Grafana |
 | --- | --- | --- | --- | --- | --- |
@@ -85,6 +88,22 @@ All runs are single trials.
 | 1 | A | 3–5 req/s, 10 min each | vllm | [`ic-l4-46580939598`](results/ic-l4-46580939598/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/mKcZfKdwqBILpjT2gVS07kZmdnvNzqCL) |
 | 1 | B | 3–5 req/s, 10 min each (repeat of A) | vllm | [`ic-l4-46749287837`](results/ic-l4-46749287837/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/siKIIflHJm8ZaXMv6ueFdmD4e5Ha1X2Z) |
 | 1 | C | 3.5 and 4 req/s, 10 min each | gateway | [`ic-l4-46761395373`](results/ic-l4-46761395373/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/65FZk2wuQ0sB1NDZpGDMTrQCc2Bh0l81) |
+| 2 | baseline, penalty on | concurrency 1, 64 requests | vllm | [`ic-l4-49354115022`](results/ic-l4-49354115022/) | — |
+| 2 | baseline, penalty on | 3.5–5 req/s, 10 min each | vllm | [`ic-l4-49358045864`](results/ic-l4-49358045864/) | — |
+| 2 | k3, penalty on (guessed nothing) | concurrency 1, 64 requests | vllm | [`ic-l4-49376971526`](results/ic-l4-49376971526/) | — |
+| 2 | baseline | concurrency 1, 64 requests | vllm | [`ic-l4-49383214291`](results/ic-l4-49383214291/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/L3xn2xl8xrCjZJlp19JdWXXZvdnx1NQw) |
+| 2 | baseline | 3.5–5 req/s, 10 min each | vllm | [`ic-l4-49386088580`](results/ic-l4-49386088580/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/dJvafU00F4r1FhBOQzTfevcqLcBvVZ6o) |
+| 2 | baseline | 5.5–6.5 req/s, 10 min each | vllm | [`ic-l4-49396826755`](results/ic-l4-49396826755/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/plYqDxJTvu2xFSk4jH3jw8JVc5WjekSg) |
+| 2 | k3 | concurrency 1, 64 requests | vllm | [`ic-l4-49406916823`](results/ic-l4-49406916823/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/45Bu9PsepdWNEFQFWS1ojYCTBauSsABd) |
+| 2 | k3 | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49408287585`](results/ic-l4-49408287585/) | — |
+| 2 | k5 | concurrency 1, 64 requests | vllm | [`ic-l4-49421049137`](results/ic-l4-49421049137/) | — |
+| 2 | k5 | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49422082454`](results/ic-l4-49422082454/) | — |
+| 2 | k5 (repeat) | concurrency 1, 64 requests | vllm | [`ic-l4-49467204487`](results/ic-l4-49467204487/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/wZjZmMzTnLU2F34TsdgQd7S7ItkP4udy) |
+| 2 | k5 (repeat) | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49467498940`](results/ic-l4-49467498940/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/G9Tg5STH0NjTEJOGbN6bWVBQbHxrvpeV) |
+| 2 | k5 | 7 and 7.5 req/s, 10 min each | vllm | [`ic-l4-49476563184`](results/ic-l4-49476563184/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/xeDdkyclVzN9wNCIKy9gwc1XvMgEp1wn) |
+| 2 | k3 (repeat) | concurrency 1, 64 requests | vllm | [`ic-l4-49481378259`](results/ic-l4-49481378259/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/NtO8WyRP6X6StkO61kHtyCuTZFL4rq9o) |
+| 2 | k3 (repeat) | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49482255328`](results/ic-l4-49482255328/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/PqXrjMkcEHffJT6mfB1DnCJdTRaW0Fji) |
+| 2 | k3 | 7 and 7.5 req/s, 10 min each | vllm | [`ic-l4-49491689152`](results/ic-l4-49491689152/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/eb2AnxEVEkAVcyZYqAWFKOSsyH8eBbs0) |
 
 ## Findings
 
@@ -120,3 +139,23 @@ All runs are single trials.
 - **Run B was 3–8% slower than run A** on a different node.
 - **Edits don't change with load:** about 98% parse at every rate, and about 90% are identical to the lowest-load edit.
 - **One prompt (example 407) loops** until the 1,024-token cap at every rate.
+
+**Stage 2, part 1 (December 14–15, 2026): speculative decoding.** Steady-state p95 time per output token (ms); k3 and k5 give both trials:
+
+| Rate (req/s) | Baseline | k3 | k5 |
+| ---: | ---: | ---: | ---: |
+| 4 | 93.6 | 62.6 / 62.4 | 60.0 / 60.4 |
+| 5 | 97.5 | 65.8 / 66.0 | 64.8 / 65.2 |
+| 5.5 | 119.8 | 74.5 / 75.8 | 74.6 / 75.8 |
+| 6 | 121.1 | 80.8 / 81.7 | 80.9 / 82.3 |
+| 6.5 | 137.8 | 88.0 / 89.5 | 90.0 / 92.2 |
+| 7 | | 102.1 | 108.0 |
+| 7.5 | | 128.7 | 139.0 |
+
+- **Qwen's default repetition penalty (1.1) blocked speculative decoding** in vLLM v0.11, and was on for every Stage 0 and 1 request. With it on, the baseline matched Stage 1 run A (passed at 4 req/s, failed at 4.5). With it off, the baseline passes at 5 req/s and answers are 8% shorter.
+- **k3 and k5 both pass at 6.5 req/s and fail at 7**, against 5 for the baseline.
+- **One user:** time per token is 58.5 ms for the baseline, 25.6–25.8 for k3 and 21.8–21.9 for k5.
+- **k3 accepts 73–75% of its guessed tokens, k5 63–65%,** at every load.
+- **The edits didn't change:** 98.4% parse for every setting, and mean similarity to the reference is 0.79–0.80 with the penalty off.
+
+Write-up: [Stage 2](../../docs/stage-2.md).
