@@ -1,0 +1,8 @@
+# Stage 2: FP8 weights (as in fp8.yaml) plus prompt-lookup speculative decoding with
+# 3 guessed tokens (as in spec-ngram-k3.yaml). Shows whether the two gains add up.
+# Deploy with the Deploy vLLM workflow, values_file set to this file's path.
+extraArgs:
+  - --quantization
+  - fp8
+  - --speculative-config
+  - '{"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 4, "prompt_lookup_min": 2}'
