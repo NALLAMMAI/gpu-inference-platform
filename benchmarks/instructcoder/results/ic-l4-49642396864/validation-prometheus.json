@@ -1,0 +1,131 @@
+{
+  "prometheus": "http://127.0.0.1:9090",
+  "answers": [
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "vllm:time_to_first_token_seconds mean (s)",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[572s])) / sum(increase(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[572s]))",
+      "value": 0.12806191758340837
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "vllm:request_time_per_output_token_seconds mean (s)",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[572s])) / sum(increase(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[572s]))",
+      "value": 0.029965201414337905
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "requests running + waiting, average",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "avg_over_time((sum(vllm:num_requests_running{job=\"learning-vllm\"}) + sum(vllm:num_requests_waiting{job=\"learning-vllm\"}))[572s:15s])",
+      "value": 35.94736842105263
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "speculative tokens guessed",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:spec_decode_num_draft_tokens_total{job=\"learning-vllm\"}[572s]))",
+      "value": 481801.9555555556
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "speculative tokens accepted",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:spec_decode_num_accepted_tokens_total{job=\"learning-vllm\"}[572s]))",
+      "value": 354384.71851851855
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "speculative guesses",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:spec_decode_num_drafts_total{job=\"learning-vllm\"}[572s]))",
+      "value": 160626.07407407407
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8",
+      "metric": "output tokens",
+      "window_start": 1797367360.007,
+      "window_end": 1797367932.234,
+      "query": "sum(increase(vllm:generation_tokens_total{job=\"learning-vllm\"}[572s]))",
+      "value": 658843.3703703705
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "vllm:time_to_first_token_seconds mean (s)",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[564s])) / sum(increase(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[564s]))",
+      "value": 0.14145057119247226
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "vllm:request_time_per_output_token_seconds mean (s)",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[564s])) / sum(increase(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[564s]))",
+      "value": 0.03413157771973405
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "requests running + waiting, average",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "avg_over_time((sum(vllm:num_requests_running{job=\"learning-vllm\"}) + sum(vllm:num_requests_waiting{job=\"learning-vllm\"}))[564s:15s])",
+      "value": 43.63157894736842
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "speculative tokens guessed",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:spec_decode_num_draft_tokens_total{job=\"learning-vllm\"}[564s]))",
+      "value": 519914.00000000006
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "speculative tokens accepted",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:spec_decode_num_accepted_tokens_total{job=\"learning-vllm\"}[564s]))",
+      "value": 381343.6235294118
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "speculative guesses",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:spec_decode_num_drafts_total{job=\"learning-vllm\"}[564s]))",
+      "value": 173332.6823529412
+    },
+    {
+      "target": "vllm",
+      "level": "rate=8.5",
+      "metric": "output tokens",
+      "window_start": 1797368091.033,
+      "window_end": 1797368655.18,
+      "query": "sum(increase(vllm:generation_tokens_total{job=\"learning-vllm\"}[564s]))",
+      "value": 710387.8588235294
+    }
+  ]
+}

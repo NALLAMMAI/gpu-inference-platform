@@ -107,6 +107,18 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 | 2 | k3 (repeat) | concurrency 1, 64 requests | vllm | [`ic-l4-49481378259`](results/ic-l4-49481378259/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/NtO8WyRP6X6StkO61kHtyCuTZFL4rq9o) |
 | 2 | k3 (repeat) | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49482255328`](results/ic-l4-49482255328/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/PqXrjMkcEHffJT6mfB1DnCJdTRaW0Fji) |
 | 2 | k3 | 7 and 7.5 req/s, 10 min each | vllm | [`ic-l4-49491689152`](results/ic-l4-49491689152/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/eb2AnxEVEkAVcyZYqAWFKOSsyH8eBbs0) |
+| 2 | fp8 | concurrency 1, 64 requests | vllm | [`ic-l4-49589399842`](results/ic-l4-49589399842/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/WgVao4ns0nMVl0dows56RWcMXZaz6QAa) |
+| 2 | fp8 | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49591642715`](results/ic-l4-49591642715/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/FSQANCfmqvzxoFGUlRugsWYbFDVD9oai) |
+| 2 | fp8 | 7 and 7.5 req/s, 10 min each | vllm | [`ic-l4-49605408328`](results/ic-l4-49605408328/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/iLyFP5tNm71JATHwkwcqVcJQHD1vg5pM) |
+| 2 | fp8 | 8 and 8.5 req/s, 10 min each | vllm | [`ic-l4-49610745150`](results/ic-l4-49610745150/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/t0jsboIahee5XSANyUFqj887VFhK3ygp) |
+| 2 | fp8 | 9 and 9.5 req/s, 10 min each | vllm | [`ic-l4-49616024397`](results/ic-l4-49616024397/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/P5mLCBW5X0T539byL0ABe3BaXwGtRPyO) |
+| 2 | k3 + fp8 | concurrency 1, 64 requests | vllm | [`ic-l4-49623216818`](results/ic-l4-49623216818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/NBgp15dwaZqPMU1K2iEjYebQpVXzVkCI) |
+| 2 | k3 + fp8 | 4–6.5 req/s, 10 min each | vllm | [`ic-l4-49624279190`](results/ic-l4-49624279190/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/EwMPlH27vFVXIfFhbOKODvgGdNY0EGW4) |
+| 2 | k3 + fp8 | 7 and 7.5 req/s, 10 min each | vllm | [`ic-l4-49637248616`](results/ic-l4-49637248616/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/VboNz8xFCdx3X0UwuMddNkf3OG5EwzpS) |
+| 2 | k3 + fp8 | 8 and 8.5 req/s, 10 min each | vllm | [`ic-l4-49642396864`](results/ic-l4-49642396864/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/E13jALlS7hlmYe81UYg1IvxiZfpisRMs) |
+| 2 | k3 + fp8 | 9 and 9.5 req/s, 10 min each | vllm | [`ic-l4-49647465577`](results/ic-l4-49647465577/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/hVYPytgu7IAbSwxnPXweCVpx7uzVCIKh) |
+| 2 | k3 + fp8 | 10 and 11 req/s, 10 min each | vllm | [`ic-l4-49652786818`](results/ic-l4-49652786818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/qyKpPFekI7tvNiDbXQ2X7JZChwUCfxgo) |
+| 2 | k3 + fp8 | 12 and 13 req/s, 10 min each | vllm | [`ic-l4-49657957945`](results/ic-l4-49657957945/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/gpinDzX7Gt9mJkmbAGRl1IQO8FlAw7vk) |
 
 ## Findings
 
@@ -160,5 +172,21 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 - **One user:** time per token is 58.5 ms for the baseline, 25.6–25.8 for k3 and 21.8–21.9 for k5.
 - **k3 accepts 73–75% of its guessed tokens, k5 63–65%,** at every load.
 - **The edits didn't change:** 98.4% parse for every setting, and mean similarity to the reference is 0.79–0.80 with the penalty off.
+
+**Stage 2, part 2 (December 15, 2026): FP8 weights.** Single trials on a different node and zone from part 1. Steady-state p95 time per output token (ms):
+
+| Rate (req/s) | fp8 | k3 + fp8 |
+| ---: | ---: | ---: |
+| 4 | 50.4 | 33.5 |
+| 6.5 | 61.2 | 40.2 |
+| 8.5 | 87.2 | 56.0 |
+| 9 | 103.9 | 60.1 |
+| 10 | | 76.2 |
+| 11 | | 114.9 |
+
+- **fp8 passes at 8.5 req/s and k3 + fp8 at 10**, against 5 for the baseline. k3 + fp8 tops out at about 11.3 req/s.
+- **One user:** time per token is 35.0 ms with fp8 and 15.2 with k3 + fp8 (58.5 for the baseline).
+- **The KV cache doubles** (206,288 tokens) and was never the limit: at most 28% full at fp8's breaking rate.
+- **FP8 changes about a quarter of the edits** (72–73% identical to BF16's). Parse rate and similarity to the reference didn't change; a small loss in correctness wouldn't show in these checks.
 
 Write-up: [Stage 2](../../docs/stage-2.md).
