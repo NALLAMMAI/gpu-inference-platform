@@ -152,9 +152,12 @@ def measurement_checks(lv: Level) -> list[Check]:
     if steady_n is None:
         add("steady sample size", "SKIP", "run predates steady_* statistics")
     else:
+        # A rate level's SLO verdict rests on its p95, so too few requests fail it. A concurrency
+        # level is often kept short on purpose (64 requests at concurrency 1), so it's only a note.
+        short = "NOTE" if lv.label.startswith("concurrency=") else "FAIL"
         add(
             "steady sample size",
-            "PASS" if steady_n >= MIN_STEADY_REQUESTS else "FAIL",
+            "PASS" if steady_n >= MIN_STEADY_REQUESTS else short,
             f"{steady_n} requests (need {MIN_STEADY_REQUESTS} for a usable p95)",
         )
     if lv.label.startswith("rate="):
