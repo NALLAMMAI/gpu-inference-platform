@@ -1,0 +1,22 @@
+{
+  "name": "baseline",
+  "image": "vllm/vllm-openai:v0.11.0",
+  "image_id": "docker.io/vllm/vllm-openai@sha256:014a95f21c9edf6abe0aea6b07353f96baa4ec291c427bb1176dc7c93a85845c",
+  "args": [
+    "--model",
+    "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "--host",
+    "0.0.0.0",
+    "--port",
+    "8000",
+    "--max-model-len",
+    "8192",
+    "--gpu-memory-utilization",
+    "0.9"
+  ],
+  "pod": "learning-vllm-55c6947bf6-99tfn",
+  "pod_started_at": "2026-12-14T17:15:02Z",
+  "node": "gke-gpu-inference-learnin-gpu-l4-pool-8a298f0d-whnq",
+  "machine_type": "g2-standard-4",
+  "accelerator": "nvidia-l4"
+}
