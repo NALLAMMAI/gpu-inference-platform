@@ -72,13 +72,13 @@ These checks show consistency under load, not correctness: similarity to a refer
 
 ## Results in this repository
 
-The workflow uploads two artifacts. Commit only `instructcoder-benchmark-<run id>-for-repo`: [`strip_outputs.py`](strip_outputs.py) makes it by setting every generated `output` to null. The generated edits copy InstructCoder code, which this repository doesn't publish, and some contain credential-like strings that GitHub's secret scanning blocks. The full artifact, with the text, is kept for 30 days.
+The workflow uploads two artifacts. Commit only `instructcoder-benchmark-<run id>-for-repo`: [`strip_outputs.py`](strip_outputs.py) makes it by setting every generated `output` to null and gzip-compressing the per-request files (`concurrency-*.json.gz`, `rate-*.json.gz`, `validation-scores.csv.gz`), which makes them about 7 times smaller. `validate.py` reads the compressed files directly. The generated edits copy InstructCoder code, which this repository doesn't publish, and some contain credential-like strings that GitHub's secret scanning blocks. The full artifact, with the text, is kept for 30 days.
 
 ## Runs
 
 Stage 0 and 1 runs are single trials. In Stage 2, the baseline is a single trial and k3 and k5 were each run twice, on December 14 and 15. Stage 2 runs before December 15 were validated before concurrency levels got a NOTE for fewer than 100 steady requests, so their 64-request concurrency-1 reports show that check as FAIL. The three penalty-on runs are labelled `baseline` and `spec-ngram-k3` in `vllm-settings.json` and on the dashboard, like the later runs: the label records the experiment file, not the sampling defaults.
 
-The Stage 2 folders hold each run's `summary.csv`, `vllm-settings.json`, `validation.md` and `validation-prometheus.json`. The per-request files (`concurrency-*.json`, `rate-*.json`, `validation-scores.csv`) are not committed yet; they'll be added compressed.
+From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.gz`). Stage 0 and 1 folders keep the uncompressed `.json` files.
 
 
 | Stage | Run | Load | Target | Results | Grafana |

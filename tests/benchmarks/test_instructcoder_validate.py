@@ -335,6 +335,20 @@ def test_report_names_the_vllm_settings_and_other_top_files_are_ignored(tmp_path
     assert "| vllm | rate=4 |" in text  # the level under vllm/ was still found
 
 
+def test_compressed_level_files_are_read(tmp_path):
+    import gzip
+
+    run = _write_run(tmp_path)
+    plain = run / "vllm" / "rate-4.json"
+    (run / "vllm" / "rate-4.json.gz").write_bytes(gzip.compress(plain.read_bytes()))
+    plain.unlink()
+    out = tmp_path / "validation.md"
+
+    validate.main([str(run), "--no-reference", "--out", str(out)])
+
+    assert "| vllm | rate=4 | requests succeeded | PASS |" in out.read_text()
+
+
 def test_report_says_when_settings_were_not_recorded(tmp_path):
     run = _write_run(tmp_path)
     out = tmp_path / "validation.md"

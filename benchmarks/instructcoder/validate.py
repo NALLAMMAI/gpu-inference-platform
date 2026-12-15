@@ -3,8 +3,9 @@
     uv run python benchmarks/instructcoder/validate.py benchmarks/instructcoder/results/<run> \\
         [--prometheus http://127.0.0.1:9090] [--out <run>/validation.md]
 
-RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json files), or a
-folder of such folders (one per target, as the benchmark workflow writes them).
+RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json files, or the
+.json.gz copies strip_outputs.py makes), or a folder of such folders (one per target, as
+the benchmark workflow writes them).
 
 Measurement checks, per level:
 - every request succeeded;
@@ -45,6 +46,7 @@ import argparse
 import ast
 import csv
 import difflib
+import gzip
 import json
 import re
 import statistics
@@ -94,11 +96,25 @@ class Level:
     results: list[load_test.Result]
 
 
+# Level files are JSON, or gzip-compressed JSON in committed results (strip_outputs.py).
+LEVEL_GLOBS = ("concurrency-*.json", "concurrency-*.json.gz", "rate-*.json", "rate-*.json.gz")
+
+
+def level_files(folder: Path) -> list[Path]:
+    return [f for pattern in LEVEL_GLOBS for f in sorted(folder.glob(pattern))]
+
+
+def read_json(path: Path):
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt") as f:
+            return json.load(f)
+    return json.loads(path.read_text())
+
+
 def load_levels(folder: Path) -> list[Level]:
-    files = sorted(folder.glob("concurrency-*.json")) + sorted(folder.glob("rate-*.json"))
     levels = []
-    for f in files:
-        record = json.loads(f.read_text())
+    for f in level_files(folder):
+        record = read_json(f)
         name, value = load_test.level_label(record["summary"])
         results = [load_test.Result(**r) for r in record["results"]]
         levels.append(
@@ -117,7 +133,7 @@ def load_levels(folder: Path) -> list[Level]:
 def find_targets(results_dir: Path) -> list[list[Level]]:
     # Level files here: one target. Otherwise one subfolder per target; other files at the
     # top (vllm-settings.json, validation-prometheus.json) don't count.
-    if any(results_dir.glob("concurrency-*.json")) or any(results_dir.glob("rate-*.json")):
+    if level_files(results_dir):
         return [load_levels(results_dir)]
     return [lv for d in sorted(p for p in results_dir.iterdir() if p.is_dir()) if (lv := load_levels(d))]
 
@@ -488,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
 
     targets = find_targets(args.results)
     if not targets:
-        raise SystemExit(f"No concurrency-*.json or rate-*.json files under {args.results}")
+        raise SystemExit(f"No concurrency-*.json or rate-*.json files (or .json.gz) under {args.results}")
     examples = None
     if not args.no_reference and any(r.output for lvs in targets for lv in lvs for r in lv.results):
         examples = load_test.load_examples(args.data_cache)
