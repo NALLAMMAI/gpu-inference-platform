@@ -432,6 +432,29 @@ def test_search_replace_fails_when_search_is_missing_repeated_empty_or_absent():
     assert load_test.parse_search_replace(None) == []
 
 
+def test_search_replace_accepts_search_with_the_indentation_dropped():
+    load_test = _load_script()
+    code = "class A:\n    def f(self):\n        x = 1\n\n        return x\n"
+    # The model wrote the method's body from column 0; the same 8 spaces go on REPLACE.
+    reply = _block("x = 1\n\nreturn x\n", "x = 2\n\nreturn x + 1\n")
+    assert load_test.apply_search_replace(code, reply) == (
+        "class A:\n    def f(self):\n        x = 2\n\n        return x + 1\n"
+    )
+    # An exact match is still preferred, and REPLACE keeps its own indentation then.
+    exact = load_test.apply_search_replace(code, _block("        x = 1\n", "        x = 3\n"))
+    assert exact == "class A:\n    def f(self):\n        x = 3\n\n        return x\n"
+
+
+def test_search_replace_indentation_fallback_needs_one_uniform_match():
+    load_test = _load_script()
+    two = "def f():\n    y = 1\ndef g():\n    y = 1\n"
+    assert load_test.apply_search_replace(two, _block("y = 1\n", "y = 2\n")) is None  # two places
+    code = "def f():\n    a = 1\n        b = 2\n"
+    # Lines shifted by different amounts are not one uniform offset.
+    assert load_test.apply_search_replace(code, _block("a = 1\nb = 2\n", "c = 3\n")) is None
+    assert load_test.apply_search_replace(code, _block("= 1\n", "= 2\n")) is None  # not a whole line
+
+
 def test_output_format_picks_the_prompt_and_is_recorded(tmp_path, fake_vllm_server, fast_vllm):
     load_test = _load_script()
     whole = load_test.build_messages(EXAMPLES[0])

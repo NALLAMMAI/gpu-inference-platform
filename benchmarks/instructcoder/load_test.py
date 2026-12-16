@@ -148,11 +148,40 @@ def parse_search_replace(text: str | None) -> list[tuple[str, str]]:
     return [(m.group(1), m.group(2)) for m in BLOCK.finditer(text)]
 
 
+def _find_block(lines: list[str], find: list[str]) -> tuple[int, str] | None:
+    """Where a SEARCH's lines are in the code: (first line, indentation to add), or None.
+
+    First an exact match (trailing whitespace ignored). If there is none, a match where
+    every SEARCH line is shifted right by the same indentation: models often drop the
+    indentation of code inside a function or class. Either way it must be the only match.
+    """
+    want = [line.rstrip() for line in find]
+    n = len(want)
+    starts = [i for i in range(len(lines) - n + 1) if [x.rstrip() for x in lines[i : i + n]] == want]
+    if starts:
+        return (starts[0], "") if len(starts) == 1 else None
+    first = next(k for k, w in enumerate(want) if w.strip())
+    found = []
+    for i in range(len(lines) - n + 1):
+        line = lines[i + first].rstrip()
+        if not line.endswith(want[first]) or len(line) == len(want[first]):
+            continue
+        indent = line[: len(line) - len(want[first])]
+        if indent.strip():
+            continue
+        got = [x.rstrip() for x in lines[i : i + n]]
+        if all(g == (indent + w if w.strip() else "") for g, w in zip(got, want, strict=True)):
+            found.append((i, indent))
+    return found[0] if len(found) == 1 else None
+
+
 def apply_search_replace(code: str, text: str | None) -> str | None:
     """Apply a reply's SEARCH/REPLACE blocks to code, one after another.
 
-    Lines are compared without trailing whitespace. Returns None if the reply has no
-    block, or a SEARCH is empty or doesn't match exactly one place in the code so far.
+    Lines are compared without trailing whitespace. A SEARCH that matches only after
+    adding the same indentation to each of its lines is accepted, and that indentation
+    is added to its REPLACE lines too. Returns None if the reply has no block, or a
+    SEARCH is empty or doesn't match exactly one place in the code so far.
     """
     blocks = parse_search_replace(text)
     if not blocks:
@@ -162,13 +191,12 @@ def apply_search_replace(code: str, text: str | None) -> str | None:
         find = search.split("\n")[:-1] if search.endswith("\n") else search.split("\n")
         if not any(line.strip() for line in find):
             return None
-        want = [line.rstrip() for line in find]
-        n = len(want)
-        starts = [i for i in range(len(lines) - n + 1) if [x.rstrip() for x in lines[i : i + n]] == want]
-        if len(starts) != 1:
+        match = _find_block(lines, find)
+        if match is None:
             return None
+        start, indent = match
         new = replace.split("\n")[:-1] if replace.endswith("\n") else (replace.split("\n") if replace else [])
-        lines[starts[0] : starts[0] + n] = new
+        lines[start : start + len(find)] = [indent + line if line.strip() else line for line in new]
     return "\n".join(lines)
 
 
