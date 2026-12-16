@@ -1,6 +1,6 @@
 # Stage 6: measure edit quality with tests
 
-Status: **planned.** Nothing below has been run yet.
+Status: **planned.** The harness is built and checked locally ([`benchmarks/edit_quality/`](../benchmarks/edit_quality/)); no model edits have been scored yet.
 
 ## Problem
 
@@ -11,7 +11,7 @@ Stage 2 measured speed, but it checked edit quality only coarsely: does the code
 **Part 1: benchmarks with tests.** Two human-written code-editing benchmarks that score an edit by running tests:
 
 - **CanItEdit** (`nuprl/CanItEdit`, revision `3c07f38b`, MIT): 105 Python tasks, each with a detailed and a short ("lazy") instruction and hidden tests. Both instructions are scored, so 210 requests per setting.
-- **EditEval** (`qishenghu/InstructCoder`, commit `1e7befb4`, `edit_eval/edit_eval.jsonl`, MIT): 194 tasks with a `check()` test. Its functions follow HumanEval, which the model may have seen in training, so its scores may be optimistic.
+- **EditEval** (`qishenghu/InstructCoder`, commit `1e7befb4`, `edit_eval/edit_eval.jsonl`, MIT): 194 tasks with a `check()` test. It comes from the InstructCoder authors, in the same style, so its score is reported as **in-distribution**; CanItEdit is the independent score. Its functions follow HumanEval, which the model may have seen in training, so its scores may be optimistic.
 
 **Score:** the share of tasks whose edited code passes all of its tests (pass@1). There's one reply per task, at temperature 0, as in Stage 2. Whole-file replies.
 

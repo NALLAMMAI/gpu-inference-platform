@@ -1,0 +1,49 @@
+# Edit quality with tests (Stage 6)
+
+Scores the model's code edits by running tests, instead of comparing them with a reference by eye. Plan and results: [`docs/stage-6.md`](../../docs/stage-6.md).
+
+**Status:** harness built and checked locally (December 17, 2026). No model edits scored yet; the workflow that runs it on the cluster isn't written yet.
+
+## Benchmarks
+
+Downloaded at a pinned revision when the task list is built; the data isn't committed.
+
+| Benchmark | Source | License | Tasks | Notes |
+| --- | --- | --- | --- | --- |
+| **CanItEdit** (Cassano et al., [arXiv 2312.12450](https://arxiv.org/abs/2312.12450)) | [`nuprl/CanItEdit`](https://huggingface.co/datasets/nuprl/CanItEdit), revision `3c07f38b` | MIT | 105 problems × 2 instructions (detailed and short) = 210 | Independent of InstructCoder |
+| **EditEval** (Li et al., ACL 2024 SRW, [arXiv 2310.20329](https://arxiv.org/abs/2310.20329)) | [`qishenghu/InstructCoder`](https://github.com/qishenghu/InstructCoder) `edit_eval/edit_eval.jsonl`, commit `1e7befb4` | MIT (repository license) | 194 | Same authors and style as InstructCoder, so its score is **in-distribution**; functions follow HumanEval |
+
+Both are public, so the model may have seen some tasks in training: absolute scores may be optimistic, while comparisons between settings of the same model are not affected.
+
+## Files
+
+| File | What it does | Runs where |
+| --- | --- | --- |
+| [`tasks.py`](tasks.py) | Downloads both benchmarks and writes `tasks.jsonl`: instruction, input code, reference edit, tests. `program()` builds the script that tests an edit | Anywhere (needs `pyarrow`, in the dev dependencies) |
+| [`generate.py`](generate.py) | Sends each task's instruction and input code to vLLM, with the same whole-file prompt as the InstructCoder benchmark, at temperature 0, and saves `replies.jsonl` and `run.json`. The reference edit and the tests are never sent | Next to vLLM (needs `httpx`; imports `../instructcoder/load_test.py`) |
+| [`run_tests.py`](run_tests.py) | Runs each task's tests against the edit in a new Python process with a time limit; writes `scores.csv` (task, status, seconds, last error line; no code) and `summary.json` (pass rate per benchmark) | Model replies: **only** in the test container, with `--sandboxed`. Reference and unchanged modes: anywhere |
+| [`Dockerfile`](Dockerfile) | The test container: Python 3.12 and the pinned libraries the tasks import. Run with no network, a read-only file system, memory, CPU and process limits | GitHub Actions |
+
+**Statuses:** `pass`; `fail` (a test failed or the code raised); `timeout` (60 s); `no_code` (no python code block in the reply); `missing_library` (the task needs `torch` or `vllm`, which the container doesn't have: 5 CanItEdit problems); `broken_task` (the benchmark's own reference fails: `editeval/188`). The last two are left out of the pass rate.
+
+**Randomness:** 20 tasks draw random test inputs; every program seeds `random` and `numpy` with 0 first, so a run's result doesn't depend on chance.
+
+## Harness check
+
+Locally, on December 17, 2026, running only benchmark code (no model output):
+
+| Mode | CanItEdit | EditEval |
+| --- | --- | --- |
+| Reference edits (should all pass) | 100% (200 of 200 runnable) | 100% (193 of 193) |
+| Unchanged input (should mostly fail) | 1% | 1% |
+
+Three repeated reference runs gave the same result.
+
+```bash
+uv run python benchmarks/edit_quality/tasks.py --out /tmp/tasks.jsonl
+uv run --no-project --python 3.12 --with numpy==2.5.5 --with pandas==3.1.2 --with scipy==1.18.1 \
+  --with scikit-learn==1.10.0 --with z3-solver==5.5.0.0 --with autograd==1.9.1 --with flask==3.1.3 \
+  python benchmarks/edit_quality/run_tests.py --tasks /tmp/tasks.jsonl --mode reference --out /tmp/reference
+```
+
+Tests: [`tests/benchmarks/test_edit_quality.py`](../../tests/benchmarks/test_edit_quality.py).

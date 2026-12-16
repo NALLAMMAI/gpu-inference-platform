@@ -1,0 +1,142 @@
+"""Stage 6 harness: task programs, the test runner's statuses and guard, and generation."""
+
+import csv
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI, Request
+
+REPO = Path(__file__).resolve().parents[2]
+HARNESS = REPO / "benchmarks" / "edit_quality"
+
+
+def _server_class():
+    # The shared uvicorn helper in tests/conftest.py ("conftest" alone may resolve to another one).
+    spec = importlib.util.spec_from_file_location("tests_root_conftest", REPO / "tests" / "conftest.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._Server
+
+
+def _load(name):
+    spec = importlib.util.spec_from_file_location(f"edit_quality_{name}", HARNESS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _task(task_id="t/1", tests="assert add(1, 2) == 3", **extra):
+    return {
+        "task_id": task_id,
+        "benchmark": task_id.split("/")[0],
+        "instruction": "Make add return the sum.",
+        "input": "def add(a, b):\n    return a - b\n",
+        "reference": "def add(a, b):\n    return a + b\n",
+        "tests": tests,
+        "context": "",
+        "check_call": False,
+    } | extra
+
+
+def _write_jsonl(path, rows):
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    return path
+
+
+def test_program_puts_code_in_context_and_calls_check():
+    tasks = _load("tasks")
+    task = _task(
+        context="class A:\n{{Code}}\n", tests="def check():\n    assert A().f() == 1", check_call=True
+    )
+    assert tasks.program(task, "    def f(self):\n        return 1") == tasks.SEED_PREFIX + (
+        "class A:\n    def f(self):\n        return 1\n\n\ndef check():\n    assert A().f() == 1\n\ncheck()\n"
+    )
+    assert tasks.program(_task(), "x = 1") == tasks.SEED_PREFIX + "x = 1\n\nassert add(1, 2) == 3\n"
+
+
+def test_reference_passes_and_unchanged_fails(tmp_path):
+    run_tests = _load("run_tests")
+    tasks = _write_jsonl(tmp_path / "tasks.jsonl", [_task("canitedit/1"), _task("editeval/2")])
+    for mode, want in (("reference", "pass"), ("unchanged", "fail")):
+        assert run_tests.main(["--tasks", str(tasks), "--mode", mode, "--out", str(tmp_path / mode)]) == 0
+        rows = list(csv.DictReader((tmp_path / mode / "scores.csv").open()))
+        assert [r["status"] for r in rows] == [want, want]
+        summary = json.loads((tmp_path / mode / "summary.json").read_text())
+        assert summary["benchmarks"]["canitedit"]["pass_rate"] == (1.0 if want == "pass" else 0.0)
+
+
+def test_replies_are_scored_only_when_sandboxed(tmp_path):
+    run_tests = _load("run_tests")
+    tasks = _write_jsonl(
+        tmp_path / "tasks.jsonl",
+        [_task("x/ok"), _task("x/none"), _task("x/slow"), _task("x/lib", tests="import not_a_module_xyz")],
+    )
+    fence = "```python\n{}\n```"
+    replies = _write_jsonl(
+        tmp_path / "replies.jsonl",
+        [
+            {"task_id": "x/ok", "output": fence.format("def add(a, b):\n    return a + b")},
+            {"task_id": "x/none", "output": "No changes needed."},
+            {"task_id": "x/slow", "output": fence.format("while True:\n    pass")},
+            {"task_id": "x/lib", "output": fence.format("x = 1")},
+        ],
+    )
+    args = [
+        "--tasks",
+        str(tasks),
+        "--replies",
+        str(replies),
+        "--out",
+        str(tmp_path / "out"),
+        "--timeout-s",
+        "2",
+    ]
+    with pytest.raises(SystemExit):
+        run_tests.main(args)  # refuses without --sandboxed
+    assert run_tests.main(args + ["--sandboxed"]) == 0
+    rows = {r["task_id"]: r for r in csv.DictReader((tmp_path / "out" / "scores.csv").open())}
+    assert {k: v["status"] for k, v in rows.items()} == {
+        "x/ok": "pass",
+        "x/none": "no_code",
+        "x/slow": "timeout",
+        "x/lib": "missing_library",
+    }
+    # A missing library isn't counted against the edit: 1 pass out of 3 scored tasks.
+    summary = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert summary["benchmarks"]["x"]["pass_rate"] == round(1 / 3, 4)
+
+
+def test_generate_sends_only_instruction_and_code(tmp_path):
+    generate = _load("generate")
+    seen = []
+    app = FastAPI()
+
+    @app.get("/v1/models")
+    async def models():
+        return {"data": [{"id": "test-model"}]}
+
+    @app.post("/v1/chat/completions")
+    async def chat(request: Request):
+        body = await request.json()
+        seen.append(body)
+        return {
+            "choices": [{"message": {"content": "```python\nx = 1\n```"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+
+    tasks = _write_jsonl(tmp_path / "tasks.jsonl", [_task("t/1"), _task("t/2")])
+    with _server_class()(app) as server:
+        code = generate.main(
+            ["--tasks", str(tasks), "--url", server.url, "--out", str(tmp_path / "out"), "--settings", "fp8"]
+        )
+    assert code == 0
+    assert len(seen) == 2 and all(b["temperature"] == 0.0 and b["model"] == "test-model" for b in seen)
+    sent = json.dumps(seen[0]["messages"])
+    assert "return a - b" in sent and "return a + b" not in sent and "assert add" not in sent
+    replies = [json.loads(line) for line in (tmp_path / "out" / "replies.jsonl").read_text().splitlines()]
+    assert [r["task_id"] for r in replies] == ["t/1", "t/2"] and all(r["ok"] for r in replies)
+    assert json.loads((tmp_path / "out" / "run.json").read_text())["settings"] == "fp8"
