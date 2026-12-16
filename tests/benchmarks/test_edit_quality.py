@@ -73,7 +73,13 @@ def test_replies_are_scored_only_when_sandboxed(tmp_path):
     run_tests = _load("run_tests")
     tasks = _write_jsonl(
         tmp_path / "tasks.jsonl",
-        [_task("x/ok"), _task("x/none"), _task("x/slow"), _task("x/lib", tests="import not_a_module_xyz")],
+        [
+            _task("x/ok"),
+            _task("x/none"),
+            _task("x/slow"),
+            _task("x/lib", tests="import not_a_module_xyz"),
+            _task("x/not-asked"),
+        ],
     )
     fence = "```python\n{}\n```"
     replies = _write_jsonl(
