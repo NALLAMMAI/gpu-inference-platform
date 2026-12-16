@@ -78,6 +78,8 @@ async def run(args) -> int:
         "failed_requests": failed,
         "max_tokens": args.max_tokens,
         "temperature": 0.0,
+        # Requests in flight at once; batch shapes can tip near-ties, so keep it equal across settings.
+        "concurrency": args.concurrency,
         "output_format": "whole",
         "started_at": started,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
