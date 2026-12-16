@@ -27,7 +27,10 @@ answers, so they can be checked after the cluster and its Prometheus are gone):
   accepted per guess, and share of output tokens that came from guesses.
 
 Output checks, when the run saved the generated text (load_test.py --save-outputs):
-- share of replies with a python code block, and share whose code parses;
+- share of replies with a python code block, and share whose code parses. With
+  load_test.py --output-format search-replace, the reply's SEARCH/REPLACE blocks are first
+  applied to the example's input code (this needs the dataset), and the report also gives
+  the share of replies whose blocks applied;
 - similarity to InstructCoder's reference edit (a rough signal, not correctness);
 - the same request gives (nearly) the same edit at every load level. The levels send
   the same requests at temperature 0, so a change means load affects the output.
@@ -357,29 +360,52 @@ def parses(code: str | None) -> bool:
     return True
 
 
+def is_search_replace(lv: Level) -> bool:
+    return lv.run.get("output_format") == "search-replace"
+
+
+def edited_code(lv: Level, r: load_test.Result, examples: list[dict] | None) -> str | None:
+    """The edited code a reply gives: its code block, or its SEARCH/REPLACE blocks applied
+    to the example's input code. None if there is none, or the blocks don't apply."""
+    if not is_search_replace(lv):
+        return extract_code(r.output)
+    if examples is None:
+        return None
+    code = load_test.apply_search_replace(examples[r.example_index]["input"], r.output)
+    # A code block's text always ends with one newline (the line before the closing ```);
+    # end applied code the same way, so the two formats compare equal for the same edit.
+    return None if code is None else code.rstrip("\n") + "\n"
+
+
 def similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
-def output_scores(levels: list[Level], examples: list[dict] | None) -> list[dict]:
+def output_scores(levels: list[Level], examples: list[dict] | None, use_reference: bool = True) -> list[dict]:
     """One row per answered request: what the output checks look at, without the generated text.
 
-    Columns: target, level, example_index, finish_reason, completion_tokens, has_code_block,
-    parses, similarity_to_reference (empty without the dataset), identical_to_lowest_load and
+    Columns: target, level, example_index, finish_reason, completion_tokens, has_code_block
+    (with search-replace: has at least one block), applies (search-replace only), parses,
+    similarity_to_reference (empty without the dataset), identical_to_lowest_load and
     similarity_to_lowest_load (empty at the lowest load itself, or without a code block in either).
     """
     with_text = [lv for lv in levels if any(r.output for r in lv.results)]
     if not with_text:
         return []
     base = with_text[0]
-    base_code = {r.example_index: extract_code(r.output) for r in base.results if r.ok}
+    base_code = {r.example_index: edited_code(base, r, examples) for r in base.results if r.ok}
     rows = []
     for lv in with_text:
         for r in lv.results:
             if not r.ok:
                 continue
-            code = extract_code(r.output)
-            ref = examples[r.example_index]["output"] if examples is not None else None
+            code = edited_code(lv, r, examples)
+            if is_search_replace(lv):
+                has_block = bool(load_test.parse_search_replace(r.output))
+                applies = code is not None
+            else:
+                has_block, applies = code is not None, None
+            ref = examples[r.example_index]["output"] if examples is not None and use_reference else None
             other = base_code.get(r.example_index) if lv is not base else None
             paired = code is not None and other is not None
             rows.append(
@@ -389,7 +415,8 @@ def output_scores(levels: list[Level], examples: list[dict] | None) -> list[dict
                     "example_index": r.example_index,
                     "finish_reason": r.finish_reason,
                     "completion_tokens": r.completion_tokens,
-                    "has_code_block": code is not None,
+                    "has_code_block": has_block,
+                    "applies": applies,
                     "parses": parses(code),
                     "similarity_to_reference": (
                         round(similarity(code, ref), 4) if code is not None and ref is not None else None
@@ -418,7 +445,11 @@ def output_checks(levels: list[Level], rows: list[dict]) -> list[Check]:
         level_rows = of(lv)
         has_block = statistics.mean(row["has_code_block"] for row in level_rows) if level_rows else 0.0
         parse_rate = statistics.mean(row["parses"] for row in level_rows) if level_rows else 0.0
-        detail = f"code block {has_block:.0%}, parses {parse_rate:.0%}"
+        if is_search_replace(lv):
+            applied = statistics.mean(bool(row["applies"]) for row in level_rows) if level_rows else 0.0
+            detail = f"blocks {has_block:.0%}, applies {applied:.0%}, parses {parse_rate:.0%}"
+        else:
+            detail = f"code block {has_block:.0%}, parses {parse_rate:.0%}"
         sims = [
             row["similarity_to_reference"] for row in level_rows if row["similarity_to_reference"] is not None
         ]
@@ -506,7 +537,10 @@ def main(argv: list[str] | None = None) -> int:
     if not targets:
         raise SystemExit(f"No concurrency-*.json or rate-*.json files (or .json.gz) under {args.results}")
     examples = None
-    if not args.no_reference and any(r.output for lvs in targets for lv in lvs for r in lv.results):
+    has_outputs = any(r.output for lvs in targets for lv in lvs for r in lv.results)
+    # Search/replace replies are applied to the example's input, so they need the dataset.
+    needs_inputs = any(is_search_replace(lv) for lvs in targets for lv in lvs)
+    if has_outputs and (not args.no_reference or needs_inputs):
         examples = load_test.load_examples(args.data_cache)
 
     checks: list[Check] = []
@@ -524,7 +558,7 @@ def main(argv: list[str] | None = None) -> int:
                         checks.append(
                             Check(lv.target, lv.label, "client vs vLLM", "SKIP", f"Prometheus: {exc}")
                         )
-            level_scores = output_scores(levels, examples)
+            level_scores = output_scores(levels, examples, use_reference=not args.no_reference)
             scores += level_scores
             checks += output_checks(levels, level_scores)
     finally:

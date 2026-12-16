@@ -16,6 +16,10 @@ Per level, the report gives: how many edits are identical, the similarity of the
 differ, and each run's parse rate and mean output length. The rows file has one row per
 pair, without the generated text.
 
+Runs made with load_test.py --output-format search-replace are compared on the code their
+SEARCH/REPLACE blocks give when applied to the example's input, so a search-replace run can
+be compared with a whole-file run. That needs the dataset (--data-cache).
+
 Why: speculative decoding should not change the edits (the model checks every guess), but
 FP8 rounds the weights and can. This shows by how much.
 """
@@ -41,11 +45,14 @@ def first_answers(level: validate.Level) -> dict[int, object]:
     return answers
 
 
-def compare_level(base: validate.Level, cand: validate.Level) -> list[dict]:
+def compare_level(
+    base: validate.Level, cand: validate.Level, examples: list[dict] | None = None
+) -> list[dict]:
     a, b = first_answers(base), first_answers(cand)
     rows = []
     for index in sorted(a.keys() & b.keys()):
-        code_a, code_b = validate.extract_code(a[index].output), validate.extract_code(b[index].output)
+        code_a = validate.edited_code(base, a[index], examples)
+        code_b = validate.edited_code(cand, b[index], examples)
         both = code_a is not None and code_b is not None
         rows.append(
             {
@@ -63,12 +70,16 @@ def compare_level(base: validate.Level, cand: validate.Level) -> list[dict]:
     return rows
 
 
-def compare(base_dir: Path, cand_dir: Path) -> list[dict]:
+def compare(base_dir: Path, cand_dir: Path, data_cache: Path | None = None) -> list[dict]:
     base = {(lv.target, lv.label): lv for levels in validate.find_targets(base_dir) for lv in levels}
     cand = {(lv.target, lv.label): lv for levels in validate.find_targets(cand_dir) for lv in levels}
+    shared = sorted(base.keys() & cand.keys(), key=lambda k: (k[0], base[k].load))
+    examples = None
+    if any(validate.is_search_replace(lv) for k in shared for lv in (base[k], cand[k])):
+        examples = validate.load_test.load_examples(data_cache or validate.load_test.DEFAULT_CACHE)
     rows = []
-    for key in sorted(base.keys() & cand.keys(), key=lambda k: (k[0], base[k].load)):
-        rows += compare_level(base[key], cand[key])
+    for key in shared:
+        rows += compare_level(base[key], cand[key], examples)
     return rows
 
 
@@ -112,12 +123,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("candidate", type=Path, help="results folder of the run with the new settings")
     parser.add_argument("--out", type=Path, help="write the markdown report here (default: print it)")
     parser.add_argument("--save-rows", type=Path, help="write one CSV row per pair here (no generated text)")
+    parser.add_argument(
+        "--data-cache", type=Path, help="InstructCoder validation split, for search-replace runs"
+    )
     args = parser.parse_args(argv)
     for folder in (args.base, args.candidate):
         if not folder.is_dir():
             print(f"No results folder at {folder}", file=sys.stderr)
             return 2
-    rows = compare(args.base, args.candidate)
+    rows = compare(args.base, args.candidate, args.data_cache)
     text = report(rows, args.base, args.candidate)
     if args.out:
         args.out.write_text(text)

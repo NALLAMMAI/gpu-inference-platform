@@ -32,6 +32,7 @@ Run **Run InstructCoder Benchmark** (`.github/workflows/run-instructcoder-benchm
 | `targets` | `vllm,gateway` | Both (same requests), or one |
 | `cooldown` | 120 | Seconds between levels and between targets |
 | `save_outputs` | true | Save the generated text so the edits can be checked |
+| `output_format` | `whole` | `whole`: the model replies with the whole edited file. `search-replace`: only the changes, as SEARCH/REPLACE blocks, which `validate.py` applies to the input code |
 | `stop_after_breaks` | 0 | Stop once this many levels break the SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms, no failures); 0 runs every level. The gateway then runs only the levels vLLM ran |
 
 Stage 1 used `rate=3,3.5,4,4.5,5` and `duration_s=600`. To find a limit in one run, give a long list of rising rates and `stop_after_breaks=2`, for example `rate=4,5,6,7,8,9,10,11,12,13,14`. Each level takes about 12 minutes per target, and the run's time limit is 340 minutes, so with `targets=vllm,gateway` keep the list to what's likely to be needed.
@@ -66,12 +67,14 @@ After the load test, the workflow runs [`validate.py`](validate.py) and writes t
   - each edit parses,
   - each edit's similarity to the dataset's reference,
   - each edit is the same as at the lowest load.
-  
+
+  With `output_format=search-replace`, each reply's SEARCH/REPLACE blocks are first applied to the example's input code, and the report also gives the share of replies whose blocks applied (a SEARCH that isn't in the code, or matches more than once, doesn't apply).
+
   **`validation-scores.csv`** has one row per request (no generated text).
 
 These checks show consistency under load, not correctness: similarity to a reference isn't a test that the edit works.
 
-**Comparing two settings' edits:** [`compare_outputs.py`](compare_outputs.py) pairs the requests of two runs by example (every run sends the same examples) and reports, per level both runs have, how many edits are identical, how similar the others are, and each run's parse rate and output length. It needs the full artifacts, with the text, so download them locally and don't commit them; they're kept for 30 days. Speculative decoding should leave the edits almost unchanged; FP8 rounds the weights and can change them.
+**Comparing two settings' edits:** [`compare_outputs.py`](compare_outputs.py) pairs the requests of two runs by example (every run sends the same examples) and reports, per level both runs have, how many edits are identical, how similar the others are, and each run's parse rate and output length. It needs the full artifacts, with the text, so download them locally and don't commit them; they're kept for 30 days. Speculative decoding should leave the edits almost unchanged; FP8 rounds the weights and can change them. A search-replace run is compared on its applied code, so it can be compared with a whole-file run (this needs the dataset; `--data-cache` points at it).
 
 ## Results in this repository
 
