@@ -437,7 +437,16 @@ def test_output_format_picks_the_prompt_and_is_recorded(tmp_path, fake_vllm_serv
     whole = load_test.build_messages(EXAMPLES[0])
     diff = load_test.build_messages(EXAMPLES[0], "search-replace")
     assert "complete edited code" in whole[0]["content"]
-    assert "SEARCH/REPLACE" in diff[0]["content"] and diff[1] == whole[1]
+    assert "SEARCH/REPLACE" in diff[0]["content"]
+    # A worked example as an earlier turn, then the request with a reminder at the end.
+    assert [m["role"] for m in diff] == ["system", "user", "assistant", "user"]
+    assert diff[3]["content"].startswith(whole[1]["content"])
+    assert diff[3]["content"].endswith("not the whole code.")
+    shown, reply = load_test.SEARCH_REPLACE_EXAMPLE
+    assert load_test.apply_search_replace(shown["input"], reply) == (
+        'def area(width, height):\n    """Return the area of a width x height rectangle."""\n'
+        "    return width * height\n\nprint(area(2, 3))\n"
+    )
     args = _args(
         load_test,
         tmp_path,

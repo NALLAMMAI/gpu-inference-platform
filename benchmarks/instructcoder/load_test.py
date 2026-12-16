@@ -117,6 +117,25 @@ Rules:
 # How the model is asked to reply: the whole edited file, or only the changes.
 OUTPUT_FORMATS = {"whole": SYSTEM_PROMPT, "search-replace": SEARCH_REPLACE_PROMPT}
 
+# With the rules alone, Qwen2.5-Coder-7B replied with the whole file every time (0 of 64
+# replies had a block, run 49756247728). So a search-replace request also carries one
+# worked example as an earlier turn, and the request itself ends with a reminder.
+SEARCH_REPLACE_EXAMPLE = (
+    {
+        "instruction": "Add a docstring to the function.",
+        "input": "def area(width, height):\n    return width * height\n\nprint(area(2, 3))\n",
+    },
+    "<<<<<<< SEARCH\n"
+    "def area(width, height):\n"
+    "    return width * height\n"
+    "=======\n"
+    "def area(width, height):\n"
+    '    """Return the area of a width x height rectangle."""\n'
+    "    return width * height\n"
+    ">>>>>>> REPLACE",
+)
+SEARCH_REPLACE_REMINDER = "Reply only with SEARCH/REPLACE blocks, not the whole code."
+
 BLOCK = re.compile(
     r"^<{5,9} ?SEARCH[^\n]*\n(.*?)^={5,9}[ \t]*\n(.*?)^>{5,9} ?REPLACE[^\n]*$", re.DOTALL | re.MULTILINE
 )
@@ -195,9 +214,20 @@ def load_examples(cache: Path) -> list[dict]:
     return examples
 
 
+def user_message(example: dict) -> str:
+    return f"Instruction: {example['instruction']}\n\nCode:\n```python\n{example['input']}\n```"
+
+
 def build_messages(example: dict, output_format: str = "whole") -> list[dict]:
-    user = f"Instruction: {example['instruction']}\n\nCode:\n```python\n{example['input']}\n```"
-    return [{"role": "system", "content": OUTPUT_FORMATS[output_format]}, {"role": "user", "content": user}]
+    messages = [{"role": "system", "content": OUTPUT_FORMATS[output_format]}]
+    if output_format == "whole":
+        return messages + [{"role": "user", "content": user_message(example)}]
+    shown, reply = SEARCH_REPLACE_EXAMPLE
+    return messages + [
+        {"role": "user", "content": f"{user_message(shown)}\n\n{SEARCH_REPLACE_REMINDER}"},
+        {"role": "assistant", "content": reply},
+        {"role": "user", "content": f"{user_message(example)}\n\n{SEARCH_REPLACE_REMINDER}"},
+    ]
 
 
 async def detect_model(client: httpx.AsyncClient, url: str) -> str:
