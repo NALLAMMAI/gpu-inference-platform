@@ -122,6 +122,10 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 | 2 | k3 + fp8 | 9 and 9.5 req/s, 10 min each | vllm | [`ic-l4-49647465577`](results/ic-l4-49647465577/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/hVYPytgu7IAbSwxnPXweCVpx7uzVCIKh) |
 | 2 | k3 + fp8 | 10 and 11 req/s, 10 min each | vllm | [`ic-l4-49652786818`](results/ic-l4-49652786818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/qyKpPFekI7tvNiDbXQ2X7JZChwUCfxgo) |
 | 2 | k3 + fp8 | 12 and 13 req/s, 10 min each | vllm | [`ic-l4-49657957945`](results/ic-l4-49657957945/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/gpinDzX7Gt9mJkmbAGRl1IQO8FlAw7vk) |
+| 2 | k3 + fp8, cap 64 | 9–10.5 req/s, 10 min each | vllm | [`ic-l4-49776372351`](results/ic-l4-49776372351/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/iq6PQLPK5rXEueCho53TUdawnw2qrsGb) |
+| 2 | k3 + fp8, cap 96 | 9–11 req/s, 10 min each | vllm | [`ic-l4-49785237893`](results/ic-l4-49785237893/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/88cFhXzQQDZfem3mJVl416AQ4Whbepue) |
+| 2 | k3 + fp8, prefix caching off | concurrency 1, 64 requests | vllm | [`ic-l4-49796304283`](results/ic-l4-49796304283/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/bXhK07JzvrZRFursYfwSpqgqybvBaVgs) |
+| 2 | k3 + fp8, prefix caching off | 9–10.5 req/s, 10 min each | vllm | [`ic-l4-49797264537`](results/ic-l4-49797264537/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/w9XhSHaTEBbxhwcMi5hbtVOyFEnf3IxL) |
 
 ## Findings
 
@@ -191,5 +195,10 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 - **One user:** time per token is 35.0 ms with fp8 and 15.2 with k3 + fp8 (58.5 for the baseline).
 - **The KV cache doubles** (206,288 tokens) and was never the limit: at most 28% full at fp8's breaking rate.
 - **FP8 changes about a quarter of the edits** (72–73% identical to BF16's). Parse rate and similarity to the reference didn't change; a small loss in correctness wouldn't show in these checks.
+
+**Stage 2, part 3 (December 16, 2026): batch caps and prefix caching,** on k3 + fp8, single trials.
+
+- **Batch caps don't raise the limit.** With `--max-num-seqs 96`, k3 + fp8 passes at 10 req/s and breaks at 10.5 on TTFT (2.7 s); with 64 it passes only at 9 and can't complete more than 9.4 req/s. Without a cap it passes at 10 and breaks at 11 on time per token.
+- **Prefix caching is worth about 1 req/s:** with it off, k3 + fp8 breaks at 10 req/s on time per token (106 ms).
 
 Write-up: [Stage 2](../../docs/stage-2.md).
