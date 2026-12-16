@@ -1,6 +1,6 @@
 # Roadmap: bulk code editing with a self-hosted coder model
 
-Status as of **December 15, 2026**: Stage 0 and Stage 1 done; Stage 2 in progress (speculative decoding done, see [`stage-2.md`](stage-2.md)). Nothing below has been run yet unless a stage's write-up says so.
+Status as of **December 16, 2026**: Stage 0 and Stage 1 done; Stage 2 nearly done (speculative decoding, FP8 weights, batch caps and prefix caching done; diff output in progress, see [`stage-2.md`](stage-2.md)). Nothing below has been run yet unless a stage's write-up says so.
 
 ## The customer problem
 
@@ -34,7 +34,11 @@ Each stage follows the same loop: push the system until something breaks or gets
 | 7 | Improve quality step by step: prompt, then more context, then a LoRA fine-tune on InstructCoder, then compare with a hosted batch API | When is fine-tuning worth it compared with prompting? | 1 × A100 (spot) |
 | 8 | Decision memo: cost per 1,000 files on L4, A100 and a hosted API, plus a demo | What should the customer actually do? | none |
 
-**Order.** Batch (Stage 4) comes before replicas and autoscaling (Stage 5) because the customer's job is an overnight batch: throughput and cost per file matter more than per-request latency, and a batch job calls vLLM directly, without a gateway. Replicas matter for an online service with uneven traffic, and need a GPU quota of 2, which the project doesn't have yet.
+**Order.** Stage numbers are names, not the order of work. The one-GPU stages come first: 2, 6, 4, 7, then 3 on one L4. The two-GPU work (Stage 3's tensor parallelism, then Stage 5) follows once the project has a GPU quota of 2.
+
+- **Stage 6 comes early** because Stages 2 and 3 leave edit quality unmeasured: does FP8, 4-bit or a larger model edit better? Its tests answer that.
+- **Stage 4 (batch) comes before Stage 5 (replicas)** because the customer's job is an overnight batch. Throughput and cost per file matter more than per-request latency, and a batch job calls vLLM directly, without a gateway.
+- **Stage 3 runs just before its tensor-parallel part,** so all the 14B results are compared together and scored with Stage 6's tests.
 
 ## Related
 
