@@ -68,7 +68,7 @@ After the load test, the workflow runs [`validate.py`](validate.py) and writes t
   - each edit's similarity to the dataset's reference,
   - each edit is the same as at the lowest load.
 
-  With `output_format=search-replace`, each reply's SEARCH/REPLACE blocks are first applied to the example's input code, and the report also gives the share of replies whose blocks applied (a SEARCH that isn't in the code, or matches more than once, doesn't apply).
+  With `output_format=search-replace`, each reply's SEARCH/REPLACE blocks are first applied to the example's input code, and the report also gives the share of replies whose blocks applied (a SEARCH that isn't in the code, or matches more than once, doesn't apply). A SEARCH that matches only once the same indentation is added to each of its lines is accepted, with that indentation added to its REPLACE lines: the model often drops the indentation of code inside a function or class.
 
   **`validation-scores.csv`** has one row per request (no generated text).
 
