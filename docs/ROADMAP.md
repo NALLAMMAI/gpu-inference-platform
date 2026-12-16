@@ -15,7 +15,8 @@ The same model also serves interactive edits (one file, while a developer waits)
 | Dataset | Role in this project |
 | --- | --- |
 | [InstructCoder](https://huggingface.co/datasets/happylkx/InstructCoder): about 114k Python (instruction, input code, edited code) examples | Realistic request traffic for load tests, then fine-tuning data in Stage 7 |
-| EditEval: human-written, execution-based code-editing benchmark | Held-out exam. Scores edit quality; never used for training |
+| CanItEdit: human-written code-editing benchmark with hidden tests, independent of InstructCoder | Held-out exam. Scores edit quality; never used for training |
+| EditEval: human-written code-editing benchmark with tests, by the InstructCoder authors | Second exam, labelled in-distribution because it shares InstructCoder's style; never used for training |
 | Real open-source Python repositories with test suites | Stand-in for the customer's code. Their tests decide whether an edit is correct |
 
 ## Stages
@@ -30,7 +31,7 @@ Each stage follows the same loop: push the system until something breaks or gets
 | 3 | Try a 14B model; it does not fit in BF16. On one L4: FP8 weights, FP8 weights plus FP8 KV cache, and 4-bit. Later, BF16 with tensor parallelism across two L4s on one node | Can one L4 serve a 14B model within the SLO, how many requests fit when the KV cache is small, and does the larger model edit better? | 1 × L4; 2 × L4 for tensor parallelism (needs GPU quota of 2) |
 | 4 | Replace request-by-request API calls with an offline batch job (Kubernetes Job, queue, resumable, spot nodes) | How much cheaper is batch per file, and how does it survive preemption? | 1 × L4 |
 | 5 | Two vLLM replicas with KEDA autoscaling, behind an existing LLM-aware router instead of the FastAPI gateway | Cold-start time, routing, and what scaling costs | 2 × L4 (needs GPU quota of 2) |
-| 6 | Run edits on real repositories, run their tests, score on EditEval | How good are the edits, measured by tests rather than by eye? | 1 × L4 |
+| 6 | Score edits with tests on CanItEdit and EditEval, then on real repositories | How good are the edits, measured by tests rather than by eye? | 1 × L4 |
 | 7 | Improve quality step by step: prompt, then more context, then a LoRA fine-tune on InstructCoder, then compare with a hosted batch API | When is fine-tuning worth it compared with prompting? | 1 × A100 (spot) |
 | 8 | Decision memo: cost per 1,000 files on L4, A100 and a hosted API, plus a demo | What should the customer actually do? | none |
 
