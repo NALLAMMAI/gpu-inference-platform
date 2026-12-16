@@ -1,6 +1,6 @@
 # Stage 2: speed up each edit and fit more users on one L4
 
-Status: **in progress.** Part 1, prompt-lookup speculative decoding, ran on December 14–15, 2026, and part 2, [FP8 weights](#part-2-fp8-weights), on December 15. FP8 KV cache, prefix caching, scheduler limits and diff output are still to do.
+Status: **done.** Part 1, prompt-lookup speculative decoding, ran on December 14–15, 2026; part 2, [FP8 weights](#part-2-fp8-weights), on December 15; part 3, [batch caps and prefix caching](#part-3-batch-caps-and-prefix-caching), and part 4, [diff output](#part-4-diff-output), on December 16. FP8 KV cache moved to Stage 3.
 
 ## Problem
 
@@ -215,3 +215,51 @@ Neither change helps here. **k3 + fp8 with vLLM's defaults stays the best settin
 | cap 96 | 9–11 req/s | [`ic-l4-49785237893`](../benchmarks/instructcoder/results/ic-l4-49785237893/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/88cFhXzQQDZfem3mJVl416AQ4Whbepue) |
 | prefix caching off | concurrency 1 | [`ic-l4-49796304283`](../benchmarks/instructcoder/results/ic-l4-49796304283/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/bXhK07JzvrZRFursYfwSpqgqybvBaVgs) |
 | prefix caching off | 9–10.5 req/s | [`ic-l4-49797264537`](../benchmarks/instructcoder/results/ic-l4-49797264537/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/w9XhSHaTEBbxhwcMi5hbtVOyFEnf3IxL) |
+
+## Part 4: diff output
+
+### Fix
+
+**`output_format=search-replace`:** the model replies with only the changes, as SEARCH/REPLACE blocks, instead of the whole edited file. The benchmark applies the blocks to the input code before checking the result. Two settings: the baseline and k3 + fp8.
+
+With the rules alone, the 7B model still replied with whole files. Each request now also carries one worked example as an earlier turn, and ends with a reminder. The prompt grows from 166 to about 410 tokens. A SEARCH also matches if the model dropped the code's indentation by a uniform amount.
+
+### Observed
+
+All runs were on December 16, 2026: vLLM direct, single trials, on one GPU node in us-east4-c. The whole-file numbers are from parts 1 and 2.
+
+| | Baseline, whole | Baseline, search-replace | k3 + fp8, whole | k3 + fp8, search-replace |
+| --- | ---: | ---: | ---: | ---: |
+| Median output tokens (one user) | 140 | 88 | 137 | 80 |
+| **Median time per edit, one user** | 8.2 s | **5.2 s** | 1.9 s | **1.4 s** |
+| **Highest rate within the SLO** | 5 req/s | **3 req/s** | 10 req/s | **10 req/s** |
+| Edits that work | 98% parse | **70–75% apply** | 98% parse | **76–77% apply** |
+
+- **For one user, edits are 30–37% faster:** replies are about 40% shorter.
+- **Under load, there's no gain.** k3 + fp8 passes at 10 req/s, as with whole files, but with p95 time per token at 98.6 ms instead of 76. It tops out at about 10.7 req/s (11.3 with whole files). The baseline passes only at 3 req/s; it misses at 4 and 4.5 by 1–2 ms (whole files: passes at 5).
+- **A quarter of the edits don't apply,** at every load. The reply has no block, or a SEARCH that isn't in the code, or matches more than once. Without the indentation rule, only about half apply.
+- **0.7–0.9% of replies hit the 1,024-token limit,** mostly by repeating the same lines (with whole files, none did). Edits that apply are about as similar to the reference (0.78–0.81) as whole-file edits (0.79–0.80).
+
+### Why
+
+- **One user:** time per edit is mostly generation, and replies are shorter.
+- **Under load:** every request's prompt is about 2.5 times longer. Reading prompts runs in the same steps as generating, so each step gets slower. That cancels out the shorter replies, and for the baseline it's a net loss.
+- **The short replies save little here** because InstructCoder's files are short: a whole edited file is about 140 tokens. On longer files the saving would be larger. Not tested.
+
+These are the usual explanations and fit the numbers; we didn't profile the GPU.
+
+### Result
+
+**Whole-file replies stay the default for this workload.** Search-replace makes each edit faster for one user, but it doesn't fit more users on one L4, and a quarter of its edits don't apply. A tool using it would need a whole-file fallback for those. It would be worth testing again on longer files, or with a model that follows the format better.
+
+### Runs
+
+| Settings | Load | Results | Grafana |
+| --- | --- | --- | --- |
+| k3 + fp8, search-replace | concurrency 1 | [`ic-l4-49859723002`](../benchmarks/instructcoder/results/ic-l4-49859723002/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/VIMnXdLgXaDlYYeUKbvIZPqsp2rMa6I1) |
+| k3 + fp8, search-replace | 10, 12 and 14 req/s | [`ic-l4-49860843640`](../benchmarks/instructcoder/results/ic-l4-49860843640/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/IK5EossYJ9mDxSx9y9J8t0DEgGgpvQf0) |
+| baseline, search-replace | concurrency 1 | [`ic-l4-49871497540`](../benchmarks/instructcoder/results/ic-l4-49871497540/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/OtC7N20mbH2jc4Ypw5yKmHv0Zr6lAXeQ) |
+| baseline, search-replace | 5 and 6 req/s | [`ic-l4-49873660094`](../benchmarks/instructcoder/results/ic-l4-49873660094/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/KJKlEowCczhlMm3s2vqrw0o5CICieJIH) |
+| baseline, search-replace | 3, 4 and 4.5 req/s | [`ic-l4-49880319958`](../benchmarks/instructcoder/results/ic-l4-49880319958/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/a9kz8idynkpwExhjcaeqP6D1yPxicdb5) |
+
+The two k3 + fp8 runs were validated before the indentation rule was added, so their `validation.md` files show 48–55% applying; the figures above are re-scored with the rule.

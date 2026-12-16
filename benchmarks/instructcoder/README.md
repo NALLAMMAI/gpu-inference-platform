@@ -126,6 +126,11 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 | 2 | k3 + fp8, cap 96 | 9–11 req/s, 10 min each | vllm | [`ic-l4-49785237893`](results/ic-l4-49785237893/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/88cFhXzQQDZfem3mJVl416AQ4Whbepue) |
 | 2 | k3 + fp8, prefix caching off | concurrency 1, 64 requests | vllm | [`ic-l4-49796304283`](results/ic-l4-49796304283/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/bXhK07JzvrZRFursYfwSpqgqybvBaVgs) |
 | 2 | k3 + fp8, prefix caching off | 9–10.5 req/s, 10 min each | vllm | [`ic-l4-49797264537`](results/ic-l4-49797264537/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/w9XhSHaTEBbxhwcMi5hbtVOyFEnf3IxL) |
+| 2 | k3 + fp8, search-replace | concurrency 1, 64 requests | vllm | [`ic-l4-49859723002`](results/ic-l4-49859723002/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/VIMnXdLgXaDlYYeUKbvIZPqsp2rMa6I1) |
+| 2 | k3 + fp8, search-replace | 10, 12 and 14 req/s, 10 min each | vllm | [`ic-l4-49860843640`](results/ic-l4-49860843640/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/IK5EossYJ9mDxSx9y9J8t0DEgGgpvQf0) |
+| 2 | baseline, search-replace | concurrency 1, 64 requests | vllm | [`ic-l4-49871497540`](results/ic-l4-49871497540/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/OtC7N20mbH2jc4Ypw5yKmHv0Zr6lAXeQ) |
+| 2 | baseline, search-replace | 5 and 6 req/s, 10 min each | vllm | [`ic-l4-49873660094`](results/ic-l4-49873660094/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/KJKlEowCczhlMm3s2vqrw0o5CICieJIH) |
+| 2 | baseline, search-replace | 3, 4 and 4.5 req/s, 10 min each | vllm | [`ic-l4-49880319958`](results/ic-l4-49880319958/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/a9kz8idynkpwExhjcaeqP6D1yPxicdb5) |
 
 ## Findings
 
@@ -200,5 +205,11 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 
 - **Batch caps don't raise the limit.** With `--max-num-seqs 96`, k3 + fp8 passes at 10 req/s and breaks at 10.5 on TTFT (2.7 s); with 64 it passes only at 9 and can't complete more than 9.4 req/s. Without a cap it passes at 10 and breaks at 11 on time per token.
 - **Prefix caching is worth about 1 req/s:** with it off, k3 + fp8 breaks at 10 req/s on time per token (106 ms).
+
+**Stage 2, part 4 (December 16, 2026): diff output** (`output_format=search-replace`), single trials.
+
+- **One user:** each edit is 30–37% faster (5.2 s against 8.2 for the baseline, 1.4 s against 1.9 for k3 + fp8).
+- **Under load, no gain:** k3 + fp8 still passes at 10 req/s; the baseline drops from 5 to 3. Each prompt is about 2.5 times longer (rules plus a worked example).
+- **74–77% of edits apply** (with the indentation rule), at every load, against 98% of whole-file edits parsing.
 
 Write-up: [Stage 2](../../docs/stage-2.md).

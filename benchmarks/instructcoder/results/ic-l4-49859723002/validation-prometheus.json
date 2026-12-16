@@ -1,0 +1,68 @@
+{
+  "prometheus": "http://127.0.0.1:9090",
+  "answers": [
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "vllm:time_to_first_token_seconds mean (s)",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:time_to_first_token_seconds_sum{job=\"learning-vllm\"}[134s])) / sum(increase(vllm:time_to_first_token_seconds_count{job=\"learning-vllm\"}[134s]))",
+      "value": 0.04997618110091598
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "vllm:request_time_per_output_token_seconds mean (s)",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:request_time_per_output_token_seconds_sum{job=\"learning-vllm\"}[134s])) / sum(increase(vllm:request_time_per_output_token_seconds_count{job=\"learning-vllm\"}[134s]))",
+      "value": 0.018893890816013132
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "requests running + waiting, average",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "avg_over_time((sum(vllm:num_requests_running{job=\"learning-vllm\"}) + sum(vllm:num_requests_waiting{job=\"learning-vllm\"}))[134s:15s])",
+      "value": 1.0
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "speculative tokens guessed",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:spec_decode_num_draft_tokens_total{job=\"learning-vllm\"}[134s]))",
+      "value": 6308.05
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "speculative tokens accepted",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:spec_decode_num_accepted_tokens_total{job=\"learning-vllm\"}[134s]))",
+      "value": 4454.383333333333
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "speculative guesses",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:spec_decode_num_drafts_total{job=\"learning-vllm\"}[134s]))",
+      "value": 2102.6833333333334
+    },
+    {
+      "target": "vllm",
+      "level": "concurrency=1",
+      "metric": "output tokens",
+      "window_start": 1797442260.905,
+      "window_end": 1797442394.635,
+      "query": "sum(increase(vllm:generation_tokens_total{job=\"learning-vllm\"}[134s]))",
+      "value": 8127.1
+    }
+  ]
+}
