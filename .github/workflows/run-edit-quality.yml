@@ -20,6 +20,11 @@ on:
         required: false
         default: "0"
         type: string
+      concurrency:
+        description: "Requests in flight at once (1 = no batching). Keep it equal when comparing settings"
+        required: false
+        default: "16"
+        type: string
 
 permissions:
   contents: read
@@ -28,7 +33,8 @@ jobs:
   generate:
     if: "${{ inputs.confirmation == 'RUN_EDIT_QUALITY' }}"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Concurrency 1 asks for 404 edits one at a time.
+    timeout-minutes: 120
     # Uses the cluster, so it waits for other cluster workflows.
     concurrency:
       group: terraform-gke-state
@@ -40,11 +46,13 @@ jobs:
       RUN_ID: eq-l4-${{ github.run_id }}
       RESULTS: benchmarks/edit_quality/results/eq-l4-${{ github.run_id }}
       LIMIT: ${{ inputs.limit }}
+      CONCURRENCY: ${{ inputs.concurrency }}
     steps:
       - uses: actions/checkout@v4
       - name: Check inputs
         run: |
           [[ "$LIMIT" =~ ^[0-9]+$ ]] || { echo "bad limit: $LIMIT"; exit 1; }
+          [[ "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || { echo "bad concurrency: $CONCURRENCY"; exit 1; }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -112,7 +120,8 @@ jobs:
           status=0
           kubectl exec -n default "$POD" -- python3 "$REMOTE/generate.py" \
             --tasks "$REMOTE/tasks.jsonl" --url http://127.0.0.1:8000 \
-            --settings "$SETTINGS" --limit "$LIMIT" --out "$REMOTE/out" || status=1
+            --settings "$SETTINGS" --limit "$LIMIT" --concurrency "$CONCURRENCY" \
+            --out "$REMOTE/out" || status=1
           kubectl exec -n default "$POD" -- tar -C "$REMOTE/out" -cf - . | tar -xf - -C "$RESULTS" || status=1
           kubectl exec -n default "$POD" -- rm -rf "$REMOTE" || true
           exit "$status"
@@ -167,7 +176,7 @@ jobs:
             --out /out --sandboxed
           cp scores/scores.csv scores/summary.json "$RESULTS/"
           {
-            echo "### Edit quality: $(jq -r '.settings' "$RESULTS/run.json")"
+            echo "### Edit quality: $(jq -r '.settings' "$RESULTS/run.json"), concurrency $(jq -r '.concurrency' "$RESULTS/run.json")"
             echo
             echo "| Benchmark | Pass rate | Counts |"
             echo "| --- | ---: | --- |"
