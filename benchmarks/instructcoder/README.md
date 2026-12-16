@@ -32,7 +32,7 @@ Run **Run InstructCoder Benchmark** (`.github/workflows/run-instructcoder-benchm
 | `targets` | `vllm,gateway` | Both (same requests), or one |
 | `cooldown` | 120 | Seconds between levels and between targets |
 | `save_outputs` | true | Save the generated text so the edits can be checked |
-| `output_format` | `whole` | `whole`: the model replies with the whole edited file. `search-replace`: only the changes, as SEARCH/REPLACE blocks, which `validate.py` applies to the input code |
+| `output_format` | `whole` | `whole`: the model replies with the whole edited file. `search-replace`: only the changes, as SEARCH/REPLACE blocks, which `validate.py` applies to the input code. Each request also carries one worked example as an earlier turn and ends with a reminder, because with the rules alone the 7B model replied with the whole file every time (2026-12-16). Not yet checked that the model follows the new prompt |
 | `stop_after_breaks` | 0 | Stop once this many levels break the SLO (p95 TTFT ≤ 1 s, p95 time per output token ≤ 100 ms, no failures); 0 runs every level. The gateway then runs only the levels vLLM ran |
 
 Stage 1 used `rate=3,3.5,4,4.5,5` and `duration_s=600`. To find a limit in one run, give a long list of rising rates and `stop_after_breaks=2`, for example `rate=4,5,6,7,8,9,10,11,12,13,14`. Each level takes about 12 minutes per target, and the run's time limit is 340 minutes, so with `targets=vllm,gateway` keep the list to what's likely to be needed.
