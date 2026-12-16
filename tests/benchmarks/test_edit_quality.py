@@ -145,4 +145,5 @@ def test_generate_sends_only_instruction_and_code(tmp_path):
     assert "return a - b" in sent and "return a + b" not in sent and "assert add" not in sent
     replies = [json.loads(line) for line in (tmp_path / "out" / "replies.jsonl").read_text().splitlines()]
     assert [r["task_id"] for r in replies] == ["t/1", "t/2"] and all(r["ok"] for r in replies)
-    assert json.loads((tmp_path / "out" / "run.json").read_text())["settings"] == "fp8"
+    run = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert run["settings"] == "fp8" and run["concurrency"] == 16
