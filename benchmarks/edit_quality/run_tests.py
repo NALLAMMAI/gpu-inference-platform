@@ -120,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.sandboxed:
             parser.error("model replies are only run inside the test container: pass --sandboxed there")
         replies = {r["task_id"]: r for r in task_list.read_tasks(args.replies)}
-        codes = [extract_code(replies.get(t["task_id"], {}).get("output")) for t in tasks]
+        # Only the tasks that were asked (generate.py --limit asks the first N).
+        tasks = [t for t in tasks if t["task_id"] in replies]
+        codes = [extract_code(replies[t["task_id"]].get("output")) for t in tasks]
     elif args.mode == "reference":
         codes = [t["reference"] for t in tasks]
     else:

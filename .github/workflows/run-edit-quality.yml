@@ -1,0 +1,199 @@
+name: Run Edit Quality (Stage 6)
+
+# Scores the running vLLM's code edits with tests (benchmarks/edit_quality/).
+# Job 1 (generate) builds the CanItEdit + EditEval task list, runs generate.py inside the
+# existing vLLM pod, and saves the replies. It creates no node; it needs the cluster from
+# start-platform.yml, with the vLLM settings to score already deployed.
+# Job 2 (score) never touches the cluster: it builds the test container, checks it with the
+# benchmarks' own reference edits (must all pass), then runs the model's edits against the
+# tests with no network. Model-written code runs only there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type RUN_EDIT_QUALITY; asks the existing vLLM pod for an edit of every task, then tests them"
+        required: true
+        type: string
+      limit:
+        description: "Only the first N tasks, for a quick check; 0 = all 404"
+        required: false
+        default: "0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: "${{ inputs.confirmation == 'RUN_EDIT_QUALITY' }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Uses the cluster, so it waits for other cluster workflows.
+    concurrency:
+      group: terraform-gke-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUN_ID: eq-l4-${{ github.run_id }}
+      RESULTS: benchmarks/edit_quality/results/eq-l4-${{ github.run_id }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check inputs
+        run: |
+          [[ "$LIMIT" =~ ^[0-9]+$ ]] || { echo "bad limit: $LIMIT"; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the task list (pinned CanItEdit and EditEval)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --quiet pyarrow==26.0.1 httpx==0.28.1
+          mkdir -p "$RESULTS" work
+          python3 benchmarks/edit_quality/tasks.py --out work/tasks.jsonl --cache-dir work/cache
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: gke-gcloud-auth-plugin
+      - name: Connect to existing GKE cluster
+        run: |
+          ZONE=$(gcloud container clusters list --project "${{ vars.GCP_PROJECT_ID }}" \
+            --filter="name=gpu-inference-learning" --format="value(location)")
+          if [ -z "$ZONE" ]; then
+            echo "::error::Cluster gpu-inference-learning not found. Start the platform first."
+            exit 1
+          fi
+          gcloud container clusters get-credentials gpu-inference-learning \
+            --zone "$ZONE" --project "${{ vars.GCP_PROJECT_ID }}"
+      - name: Confirm GPU node and vLLM are ready (no resources created)
+        run: |
+          set -euo pipefail
+          kubectl wait --for=condition=Ready node \
+            -l cloud.google.com/gke-nodepool=gpu-l4-pool --timeout=30s
+          kubectl rollout status deployment/learning-vllm --timeout=45s
+      - name: Generate an edit for every task inside the vLLM pod
+        run: |
+          set -euo pipefail
+          POD=$(kubectl get pod -n default -o name | grep '/learning-vllm-' | head -n 1 | cut -d/ -f2)
+          test -n "$POD"
+          # Record what vLLM is running with (same fields as the InstructCoder benchmark).
+          kubectl get pod -n default "$POD" -o json > /tmp/vllm-pod.json
+          NODE=$(jq -r '.spec.nodeName' /tmp/vllm-pod.json)
+          kubectl get node "$NODE" -o json > /tmp/vllm-node.json
+          jq -n --slurpfile pod /tmp/vllm-pod.json --slurpfile node /tmp/vllm-node.json '
+            ($pod[0].spec.containers[] | select(.name == "vllm")) as $c
+            | ($node[0].metadata.labels) as $l
+            | {
+                name: ($pod[0].metadata.annotations["vllm-settings"] // "unknown"),
+                image: $c.image,
+                image_id: ([$pod[0].status.containerStatuses[] | select(.name == "vllm") | .imageID][0]),
+                args: $c.args,
+                pod: $pod[0].metadata.name,
+                node: $node[0].metadata.name,
+                machine_type: $l["node.kubernetes.io/instance-type"],
+                accelerator: $l["cloud.google.com/gke-accelerator"]
+              }' > "$RESULTS/vllm-settings.json"
+          cat "$RESULTS/vllm-settings.json"
+          SETTINGS=$(jq -r '.name' "$RESULTS/vllm-settings.json")
+
+          REMOTE="/tmp/edit-quality-$RUN_ID"
+          kubectl exec -n default "$POD" -- mkdir -p "$REMOTE/out"
+          for f in benchmarks/edit_quality/generate.py benchmarks/instructcoder/load_test.py work/tasks.jsonl; do
+            kubectl exec -i -n default "$POD" -- sh -c "cat > $REMOTE/$(basename "$f")" < "$f"
+          done
+          status=0
+          kubectl exec -n default "$POD" -- python3 "$REMOTE/generate.py" \
+            --tasks "$REMOTE/tasks.jsonl" --url http://127.0.0.1:8000 \
+            --settings "$SETTINGS" --limit "$LIMIT" --out "$REMOTE/out" || status=1
+          kubectl exec -n default "$POD" -- tar -C "$REMOTE/out" -cf - . | tar -xf - -C "$RESULTS" || status=1
+          kubectl exec -n default "$POD" -- rm -rf "$REMOTE" || true
+          exit "$status"
+      - name: Archive the replies for the scoring job
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-replies-${{ github.run_id }}
+          path: |
+            ${{ env.RESULTS }}/
+            work/tasks.jsonl
+          if-no-files-found: warn
+          retention-days: 30
+
+  score:
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # No cloud credentials in this job: it runs model-written code.
+    permissions:
+      contents: read
+    env:
+      RUN_ID: eq-l4-${{ github.run_id }}
+      RESULTS: benchmarks/edit_quality/results/eq-l4-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: edit-quality-replies-${{ github.run_id }}
+          path: .
+      - name: Build the test container
+        run: docker build -t edit-quality-tests benchmarks/edit_quality
+      - name: Check the container with the benchmarks' reference edits (must all pass)
+        run: |
+          set -euo pipefail
+          mkdir -p check && chmod 777 check
+          # Every run, in case a library version changes what the tests see.
+          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work:/in:ro" -v "$PWD/check:/out" edit-quality-tests \
+            python /harness/run_tests.py --tasks /in/tasks.jsonl --mode reference --out /out
+          jq -e '[.benchmarks[].pass_rate] | all(. == 1)' check/summary.json \
+            || { echo "::error::A reference edit failed: the test container is broken"; cat check/summary.json; exit 1; }
+      - name: Test the model's edits (no network, resource limits)
+        run: |
+          set -euo pipefail
+          mkdir -p scores && chmod 777 scores
+          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work:/in:ro" -v "$PWD/$RESULTS:/replies:ro" -v "$PWD/scores:/out" edit-quality-tests \
+            python /harness/run_tests.py --tasks /in/tasks.jsonl --replies /replies/replies.jsonl \
+            --out /out --sandboxed
+          cp scores/scores.csv scores/summary.json "$RESULTS/"
+          {
+            echo "### Edit quality: $(jq -r '.settings' "$RESULTS/run.json")"
+            echo
+            echo "| Benchmark | Pass rate | Counts |"
+            echo "| --- | ---: | --- |"
+            jq -r '.benchmarks | to_entries[] | "| \(.key) | \(.value.pass_rate) | \(.value.counts) |"' "$RESULTS/summary.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive the full results (with the generated code)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-${{ github.run_id }}
+          path: ${{ env.RESULTS }}/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Make a copy for the repository, without the generated code
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "for-repo/$RUN_ID"
+          for f in scores.csv summary.json run.json vllm-settings.json; do
+            if [[ -f "$RESULTS/$f" ]]; then cp "$RESULTS/$f" "for-repo/$RUN_ID/"; fi
+          done
+      - name: Archive the repository copy
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-${{ github.run_id }}-for-repo
+          path: for-repo/
+          if-no-files-found: warn
+          retention-days: 30

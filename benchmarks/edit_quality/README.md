@@ -2,7 +2,7 @@
 
 Scores the model's code edits by running tests, instead of comparing them with a reference by eye. Plan and results: [`docs/stage-6.md`](../../docs/stage-6.md).
 
-**Status:** harness built and checked locally (December 17, 2026). No model edits scored yet; the workflow that runs it on the cluster isn't written yet.
+**Status:** harness built and checked locally (December 17, 2026). No model edits scored yet.
 
 ## Benchmarks
 
@@ -27,6 +27,15 @@ Both are public, so the model may have seen some tasks in training: absolute sco
 **Statuses:** `pass`; `fail` (a test failed or the code raised); `timeout` (60 s); `no_code` (no python code block in the reply); `missing_library` (the task needs `torch` or `vllm`, which the container doesn't have: 5 CanItEdit problems); `broken_task` (the benchmark's own reference fails: `editeval/188`). The last two are left out of the pass rate.
 
 **Randomness:** 20 tasks draw random test inputs; every program seeds `random` and `numpy` with 0 first, so a run's result doesn't depend on chance.
+
+## Running it
+
+**Run Edit Quality (Stage 6)** (`run-edit-quality.yml`, confirmation `RUN_EDIT_QUALITY`) scores whatever vLLM is running; deploy the settings first with Deploy vLLM. It creates no resources.
+
+1. **generate** (uses the cluster): builds `tasks.jsonl`, copies it with `generate.py` and `load_test.py` into the vLLM pod, asks for every edit, and records `vllm-settings.json`. Input `limit` asks only the first N tasks, for a quick check.
+2. **score** (no cloud credentials): builds the test container, runs the reference edits in it (the job stops unless all pass), then runs the model's edits with no network, a read-only file system, 4 GB of memory, 2 CPUs and 512 processes.
+
+Artifacts: `edit-quality-<run id>` (with the generated code; keep it local) and `edit-quality-<run id>-for-repo` (`scores.csv`, `summary.json`, `run.json`, `vllm-settings.json`; commit this one to `results/`).
 
 ## Harness check
 
