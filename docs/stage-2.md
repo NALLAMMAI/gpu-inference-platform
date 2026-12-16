@@ -166,3 +166,52 @@ One L4 serves **8.5 code-edit requests per second within the SLO with fp8, and 1
 | k3 + fp8 | 9 and 9.5 req/s | [`ic-l4-49647465577`](../benchmarks/instructcoder/results/ic-l4-49647465577/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/hVYPytgu7IAbSwxnPXweCVpx7uzVCIKh) |
 | k3 + fp8 | 10 and 11 req/s | [`ic-l4-49652786818`](../benchmarks/instructcoder/results/ic-l4-49652786818/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/qyKpPFekI7tvNiDbXQ2X7JZChwUCfxgo) |
 | k3 + fp8 | 12 and 13 req/s | [`ic-l4-49657957945`](../benchmarks/instructcoder/results/ic-l4-49657957945/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/gpinDzX7Gt9mJkmbAGRl1IQO8FlAw7vk) |
+
+## Part 3: batch caps and prefix caching
+
+### Fix
+
+Two separate tests on k3 + fp8. Each changes one vLLM setting ([`helm/vllm/experiments/`](../helm/vllm/experiments/)):
+
+- **Batch cap** (`--max-num-seqs 64` and `96`): vLLM puts at most that many requests in a batch, and the rest wait in its queue. No earlier run set this, and the default was never reached below 12 req/s. A smaller batch makes each step faster, at the cost of waiting before the first token.
+- **Prefix caching off** (`--no-enable-prefix-caching`): vLLM v0.11 turns prefix caching on by default, so every earlier run reused the system prompt's KV cache across requests. With it off, each request computes it again.
+
+### Observed
+
+All runs were on December 16, 2026: vLLM direct, whole-file replies, single trials, on one GPU node in us-east4-c. The no-cap numbers are from part 2 (December 15, a different node in the same zone). Today's k3 + fp8 concurrency-1 control matched them: 15.3 ms per token, against 15.2.
+
+**Steady-state p95 time per token / p95 TTFT (SLO ≤ 100 ms / ≤ 1 s; bold breaks it):**
+
+| Rate (req/s) | No cap | Cap 96 | Cap 64 | Prefix caching off |
+| ---: | --- | --- | --- | --- |
+| 9 | 60 ms / 0.27 s | 61 ms / 0.28 s | 61 ms / 0.94 s | 72 ms / 0.33 s |
+| 10 | 76 ms / 0.33 s | 78 ms / 0.55 s | 69 ms / **31 s** | **106 ms** / 0.45 s |
+| 10.5 | | 85 ms / **2.7 s** | 69 ms / **46 s** | **141 ms** / 0.56 s |
+| 11 | **115 ms** / 0.46 s | 91 ms / **15.8 s** | | |
+
+- **Cap 64 tops out at 9.4 req/s.** At 10 and 10.5 req/s it still completed only 9.4 requests per second. On average 225 and 328 requests were in vLLM (running plus waiting), and TTFT grew to 31 and 46 s. Time per token stayed under 70 ms.
+- **Cap 96 moves the break from time per token to TTFT.** At 11 req/s, time per token was 91 ms instead of 115, but requests waited: 199 in vLLM on average, with p95 TTFT at 15.8 s. It already broke at 10.5 req/s, on TTFT (2.7 s).
+- **Prefix caching off breaks one level earlier,** at 10 req/s instead of 11, on time per token. For one user, p95 TTFT rises from 71 to 86 ms, and time per token is unchanged (15.5 ms).
+- **No request failed.** Parse rate (98%) and similarity to the reference (0.79–0.80) are the same as with the defaults.
+- **Three validation checks fail, but the measurements are fine.** The client-vs-vLLM checks fail at the heavily queued levels and at one user without prefix caching, because the gap goes over the checks' fixed tolerance. The client and vLLM agree within 3%.
+
+### Why
+
+- **A cap limits how many requests finish per second.** At these loads a request spends about 6–7 s in the batch, so 64 places finish at most about 9.4 requests per second (64 ÷ 6.8 s). Above that rate the queue, and with it TTFT, grows without limit. 96 places allow about 10.5 per second.
+- **Without a cap, the batch grows instead.** Each step gets slower, so time per token rises with the load, and at 11 req/s it crosses 100 ms first. A 1 s TTFT budget is too small to absorb a growing queue, so trading TTFT for time per token doesn't pay with this SLO.
+- **Without prefix caching,** the system prompt is computed again for every request. That work runs in the same steps as generation, so every step gets a little slower.
+
+These are the usual explanations and fit the numbers; we didn't profile the GPU.
+
+### Result
+
+Neither change helps here. **k3 + fp8 with vLLM's defaults stays the best setting, at 10 req/s within the SLO.** With a cap of 96 it also passes at 10 req/s but breaks at 10.5; with 64 it passes only at 9. Prefix caching is worth about 1 req/s, so it stays on (the default). A cap could help with an SLO that allows a longer wait for the first token.
+
+### Runs
+
+| Settings | Load | Results | Grafana |
+| --- | --- | --- | --- |
+| cap 64 | 9–10.5 req/s | [`ic-l4-49776372351`](../benchmarks/instructcoder/results/ic-l4-49776372351/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/iq6PQLPK5rXEueCho53TUdawnw2qrsGb) |
+| cap 96 | 9–11 req/s | [`ic-l4-49785237893`](../benchmarks/instructcoder/results/ic-l4-49785237893/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/88cFhXzQQDZfem3mJVl416AQ4Whbepue) |
+| prefix caching off | concurrency 1 | [`ic-l4-49796304283`](../benchmarks/instructcoder/results/ic-l4-49796304283/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/bXhK07JzvrZRFursYfwSpqgqybvBaVgs) |
+| prefix caching off | 9–10.5 req/s | [`ic-l4-49797264537`](../benchmarks/instructcoder/results/ic-l4-49797264537/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/w9XhSHaTEBbxhwcMi5hbtVOyFEnf3IxL) |
