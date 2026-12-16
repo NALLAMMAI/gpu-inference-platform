@@ -1,0 +1,14 @@
+# Stage 2: k3 + fp8 (as in spec-ngram-k3-fp8.yaml) with at most 64 requests in one batch
+# (--max-num-seqs 64; vLLM's default is larger). Further requests wait in vLLM's queue.
+# A smaller batch keeps each step, and so time per token, shorter, at the cost of time
+# waiting before the first token. At k3 + fp8's breaking rate (11 req/s) about 117
+# requests were in flight. Shows whether trading TTFT for time per token lets a higher
+# rate fit within the SLO.
+# Deploy with the Deploy vLLM workflow, values_file set to this file's path.
+extraArgs:
+  - --quantization
+  - fp8
+  - --speculative-config
+  - '{"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 4, "prompt_lookup_min": 2}'
+  - --max-num-seqs
+  - "64"
