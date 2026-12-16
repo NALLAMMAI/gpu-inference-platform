@@ -27,7 +27,7 @@ ADD_TYPED = "```python\ndef add(a: int, b: int) -> int:\n    return a + b\n```"
 BROKEN = "```python\ndef add(a, b)\n    return a +\n```"
 
 
-def _write_run(folder: Path, outputs: list, tokens: list[int], compress=False):
+def _write_run(folder: Path, outputs: list, tokens: list[int], compress=False, output_format=None):
     """A one-target run with a concurrency-1 level; example k answered with outputs[k]."""
     results = [
         load_test.Result(
@@ -48,7 +48,11 @@ def _write_run(folder: Path, outputs: list, tokens: list[int], compress=False):
     ]
     summary = load_test.summarize(("concurrency", 1), results, len(results) + 1.0, 0.0)
     record = json.dumps(
-        {"run": {"target": "vllm"}, "summary": summary, "results": [asdict(r) for r in results]}
+        {
+            "run": {"target": "vllm", "output_format": output_format},
+            "summary": summary,
+            "results": [asdict(r) for r in results],
+        }
     )
     level_dir = folder / "vllm"
     level_dir.mkdir(parents=True)
@@ -83,3 +87,16 @@ def test_runs_without_a_shared_level_or_outputs_give_no_pairs(tmp_path):
     assert compare_outputs.main([str(base), str(cand), "--out", str(out)]) == 1
     assert "no level with outputs in both runs" in out.read_text()
     assert compare_outputs.main([str(tmp_path / "missing"), str(cand)]) == 2
+
+
+def test_search_replace_run_is_compared_on_its_applied_code(tmp_path):
+    data = tmp_path / "valid.json"
+    data.write_text(
+        json.dumps([{"instruction": "fix", "input": "def add(a, b):\n    return a - b", "output": ""}] * 2)
+    )
+    fix = "<<<<<<< SEARCH\n    return a - b\n=======\n    return a + b\n>>>>>>> REPLACE"
+    base = _write_run(tmp_path / "whole", [ADD, ADD], [10, 10])
+    cand = _write_run(tmp_path / "diff", [fix, "no blocks"], [4, 2], output_format="search-replace")
+    rows = compare_outputs.compare(base, cand, data)
+    assert [r["identical"] for r in rows] == [True, None]
+    assert [r["candidate_parses"] for r in rows] == [True, False]

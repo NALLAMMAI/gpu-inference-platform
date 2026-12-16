@@ -356,3 +356,29 @@ def test_report_says_when_settings_were_not_recorded(tmp_path):
     validate.main([str(run), "--no-reference", "--out", str(out)])
 
     assert "vLLM settings: not recorded" in out.read_text()
+
+
+def test_search_replace_replies_are_applied_before_the_output_checks():
+    n = 4
+    examples = [
+        {"input": "def add(a, b):\n    return a - b\n", "output": "def add(a, b):\n    return a + b\n"}
+    ] * n
+    fix = "<<<<<<< SEARCH\n    return a - b\n=======\n    return a + b\n>>>>>>> REPLACE"
+    miss = "<<<<<<< SEARCH\n    return a * b\n=======\n    return a + b\n>>>>>>> REPLACE"
+    low = _level(_results(n=n, outputs=[fix] * n), rate=1.0)
+    high = _level(_results(n=n, outputs=[fix, fix, miss, "no blocks"]), rate=2.0)
+    for lv in (low, high):
+        lv.run["output_format"] = "search-replace"
+    rows = validate.output_scores([low, high], examples)
+    assert [r["applies"] for r in rows if r["level"] == "rate=2"] == [True, True, False, False]
+    assert [r["has_code_block"] for r in rows if r["level"] == "rate=2"] == [True, True, True, False]
+    assert rows[0]["similarity_to_reference"] == 1.0 and rows[0]["parses"]
+    checks = validate.output_checks([low, high], rows)
+    assert "blocks 75%, applies 50%, parses 50%" in checks[1].detail
+
+
+def test_whole_file_replies_have_no_applies_score():
+    n = 2
+    level = _level(_results(n=n, outputs=[GOOD] * n))
+    rows = validate.output_scores([level], None)
+    assert [r["applies"] for r in rows] == [None, None]

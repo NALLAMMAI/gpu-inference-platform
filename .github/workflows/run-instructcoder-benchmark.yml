@@ -54,6 +54,14 @@ on:
         required: false
         default: "120"
         type: string
+      output_format:
+        description: "How the model replies: whole (the whole edited file) or search-replace (only the changes, as SEARCH/REPLACE blocks)"
+        required: false
+        default: "whole"
+        type: choice
+        options:
+          - whole
+          - search-replace
       stop_after_breaks:
         description: "Stop once this many levels break the SLO (p95 TTFT 1 s, p95 per token 100 ms); 0 = run every level. The gateway then runs the levels vLLM ran"
         required: false
@@ -87,6 +95,7 @@ jobs:
       NUM_REQUESTS: ${{ inputs.num_requests }}
       COOLDOWN: ${{ inputs.cooldown }}
       STOP_AFTER_BREAKS: ${{ inputs.stop_after_breaks }}
+      OUTPUT_FORMAT: ${{ inputs.output_format }}
     steps:
       - uses: actions/checkout@v4
       - name: Check inputs
@@ -225,6 +234,7 @@ jobs:
               --settings "$SETTINGS" \
               "${TARGET_LOAD[@]}" \
               --num-requests "$NUM_REQUESTS" \
+              --output-format "$OUTPUT_FORMAT" \
               --cooldown "$COOLDOWN" \
               --data-cache "$REMOTE/instructcoder-valid.json" \
               --out "$REMOTE/results/$target" \

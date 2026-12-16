@@ -57,6 +57,10 @@ N levels have broken the SLO (steady p95 TTFT above --slo-ttft-ms, steady p95 ti
 output token above --slo-tpot-ms, a failed request, or no steady requests to judge by).
 Give a long list of rising rates and one run walks up them until the server breaks.
 
+Output format: by default the model replies with the whole edited file. With
+--output-format search-replace it replies with only the changes, as SEARCH/REPLACE
+blocks; validate.py applies them to the input code before checking the result.
+
 Grafana: with --pushgateway, the summary of every finished level is pushed to a
 Prometheus Pushgateway, labelled with --run-id, --target and the concurrency (or rate).
 """
@@ -68,6 +72,7 @@ import asyncio
 import csv
 import json
 import random
+import re
 import statistics
 import sys
 import time
@@ -92,6 +97,60 @@ SYSTEM_PROMPT = (
     "You are a code editing assistant. Apply the instruction to the Python code. "
     "Reply with the complete edited code in one ```python code block and nothing else."
 )
+SEARCH_REPLACE_PROMPT = """You are a code editing assistant. Apply the instruction to the Python code.
+Reply only with the changes, as one or more SEARCH/REPLACE blocks, and nothing else:
+
+<<<<<<< SEARCH
+lines copied exactly from the code
+=======
+the lines that replace them
+>>>>>>> REPLACE
+
+Rules:
+- SEARCH must match whole lines of the code exactly, including indentation, and must
+  appear only once. Include a few unchanged lines around the change if needed to make it unique.
+- To add code, SEARCH for the lines next to where it goes and repeat them in REPLACE
+  together with the new code.
+- To delete code, leave REPLACE empty.
+- Use one block per change, in the order they appear in the code. Don't copy unchanged
+  code beyond what SEARCH needs."""
+# How the model is asked to reply: the whole edited file, or only the changes.
+OUTPUT_FORMATS = {"whole": SYSTEM_PROMPT, "search-replace": SEARCH_REPLACE_PROMPT}
+
+BLOCK = re.compile(
+    r"^<{5,9} ?SEARCH[^\n]*\n(.*?)^={5,9}[ \t]*\n(.*?)^>{5,9} ?REPLACE[^\n]*$", re.DOTALL | re.MULTILINE
+)
+
+
+def parse_search_replace(text: str | None) -> list[tuple[str, str]]:
+    """The (search, replace) pairs in a reply, in order; empty if it has none."""
+    if not text:
+        return []
+    return [(m.group(1), m.group(2)) for m in BLOCK.finditer(text)]
+
+
+def apply_search_replace(code: str, text: str | None) -> str | None:
+    """Apply a reply's SEARCH/REPLACE blocks to code, one after another.
+
+    Lines are compared without trailing whitespace. Returns None if the reply has no
+    block, or a SEARCH is empty or doesn't match exactly one place in the code so far.
+    """
+    blocks = parse_search_replace(text)
+    if not blocks:
+        return None
+    lines = code.split("\n")
+    for search, replace in blocks:
+        find = search.split("\n")[:-1] if search.endswith("\n") else search.split("\n")
+        if not any(line.strip() for line in find):
+            return None
+        want = [line.rstrip() for line in find]
+        n = len(want)
+        starts = [i for i in range(len(lines) - n + 1) if [x.rstrip() for x in lines[i : i + n]] == want]
+        if len(starts) != 1:
+            return None
+        new = replace.split("\n")[:-1] if replace.endswith("\n") else (replace.split("\n") if replace else [])
+        lines[starts[0] : starts[0] + n] = new
+    return "\n".join(lines)
 
 
 @dataclass
@@ -136,9 +195,9 @@ def load_examples(cache: Path) -> list[dict]:
     return examples
 
 
-def build_messages(example: dict) -> list[dict]:
+def build_messages(example: dict, output_format: str = "whole") -> list[dict]:
     user = f"Instruction: {example['instruction']}\n\nCode:\n```python\n{example['input']}\n```"
-    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+    return [{"role": "system", "content": OUTPUT_FORMATS[output_format]}, {"role": "user", "content": user}]
 
 
 async def detect_model(client: httpx.AsyncClient, url: str) -> str:
@@ -153,7 +212,7 @@ async def detect_model(client: httpx.AsyncClient, url: str) -> str:
 def build_body(model: str, example: dict, args: argparse.Namespace, cache_salt: str | None) -> dict:
     body = {
         "model": model,
-        "messages": build_messages(example),
+        "messages": build_messages(example, args.output_format),
         "max_tokens": args.max_tokens,
         "temperature": args.temperature,
         "stream": True,
@@ -578,6 +637,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 "seed": args.seed,
                 "max_tokens": args.max_tokens,
                 "temperature": args.temperature,
+                "output_format": args.output_format,
                 "ramp_s": args.ramp_s if mode == "rate" else None,
                 "stop_after_breaks": args.stop_after_breaks or None,
                 "started_at": round(started_at, 3),
@@ -655,6 +715,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--data-cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--out", type=Path, help="results directory; default: results/<UTC timestamp>")
     parser.add_argument("--save-outputs", action="store_true", help="also store generated text per request")
+    parser.add_argument(
+        "--output-format",
+        choices=sorted(OUTPUT_FORMATS),
+        default="whole",
+        help="whole: reply with the whole edited file; search-replace: reply with only the changes",
+    )
     parser.add_argument(
         "--target", default="unlabelled", help="what --url points at, e.g. vllm or gateway (a label)"
     )

@@ -399,3 +399,54 @@ def test_every_level_runs_without_stop_after_breaks(tmp_path, fake_vllm_server, 
 
     assert asyncio.run(load_test.main_async(args)) == 0
     assert len(list((tmp_path / "out").glob("rate-*.json"))) == 3
+
+
+CODE = "def f(x):\n    y = x  \n    return y\n\nprint(f(1))\n"
+
+
+def _block(search, replace):
+    return f"<<<<<<< SEARCH\n{search}=======\n{replace}>>>>>>> REPLACE\n"
+
+
+def test_search_replace_blocks_are_applied_in_order():
+    load_test = _load_script()
+    reply = "Here are the changes:\n" + _block("    y = x\n", "    y = x * 2\n") + _block("print(f(1))\n", "")
+    # Trailing whitespace in the code ("y = x  ") doesn't stop a match; an empty REPLACE deletes.
+    assert load_test.apply_search_replace(CODE, reply) == "def f(x):\n    y = x * 2\n    return y\n\n"
+
+
+def test_search_replace_inside_a_code_fence_and_adding_lines():
+    load_test = _load_script()
+    reply = "```\n" + _block("    return y\n", "    y += 1\n    return y\n") + "```"
+    assert load_test.apply_search_replace(CODE, reply) == (
+        "def f(x):\n    y = x  \n    y += 1\n    return y\n\nprint(f(1))\n"
+    )
+
+
+def test_search_replace_fails_when_search_is_missing_repeated_empty_or_absent():
+    load_test = _load_script()
+    assert load_test.apply_search_replace(CODE, _block("    z = 1\n", "")) is None  # not in the code
+    assert load_test.apply_search_replace("a\nb\na\n", _block("a\n", "c\n")) is None  # matches twice
+    assert load_test.apply_search_replace(CODE, _block("\n", "x = 1\n")) is None  # only blank lines
+    assert load_test.apply_search_replace(CODE, "```python\nprint(2)\n```") is None  # no block
+    assert load_test.parse_search_replace(None) == []
+
+
+def test_output_format_picks_the_prompt_and_is_recorded(tmp_path, fake_vllm_server, fast_vllm):
+    load_test = _load_script()
+    whole = load_test.build_messages(EXAMPLES[0])
+    diff = load_test.build_messages(EXAMPLES[0], "search-replace")
+    assert "complete edited code" in whole[0]["content"]
+    assert "SEARCH/REPLACE" in diff[0]["content"] and diff[1] == whole[1]
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url", fake_vllm_server.url,
+        "--concurrency", "1",
+        "--num-requests", "2",
+        "--max-tokens", "4",
+        "--output-format", "search-replace",
+    )  # fmt: skip
+    assert asyncio.run(load_test.main_async(args)) == 0
+    record = json.loads((tmp_path / "out" / "concurrency-1.json").read_text())
+    assert record["run"]["output_format"] == "search-replace"
