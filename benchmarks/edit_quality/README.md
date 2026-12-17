@@ -21,12 +21,14 @@ Both are public, so the model may have seen some tasks in training: absolute sco
 | --- | --- | --- |
 | [`tasks.py`](tasks.py) | Downloads both benchmarks and writes `tasks.jsonl`: instruction, input code, reference edit, tests. `program()` builds the script that tests an edit | Anywhere (needs `pyarrow`, in the dev dependencies) |
 | [`generate.py`](generate.py) | Sends each task's instruction and input code to vLLM, with the same whole-file prompt as the InstructCoder benchmark, at temperature 0, and saves `replies.jsonl` and `run.json`. The reference edit and the tests are never sent | Next to vLLM (needs `httpx`; imports `../instructcoder/load_test.py`) |
-| [`run_tests.py`](run_tests.py) | Runs each task's tests against the edit in a new Python process with a time limit; writes `scores.csv` (task, status, seconds, last error line; no code) and `summary.json` (pass rate per benchmark) | Model replies: **only** in the test container, with `--sandboxed`. Reference and unchanged modes: anywhere |
+| [`run_tests.py`](run_tests.py) | Runs each task's tests against the edit in a new Python process with a time limit; writes `scores.csv` (task, status, seconds, last error line, tries; no code) and `summary.json` (pass rate per benchmark) | Model replies: **only** in the test container, with `--sandboxed`. Reference and unchanged modes: anywhere |
 | [`Dockerfile`](Dockerfile) | The test container: Python 3.12 and the pinned libraries the tasks import. Run with no network, a read-only file system, memory, CPU and process limits | GitHub Actions |
 
 **Statuses:** `pass`; `fail` (a test failed or the code raised); `timeout` (60 s); `no_code` (no python code block in the reply); `missing_library` (the task needs `torch` or `vllm`, which the container doesn't have: 5 CanItEdit problems); `broken_task` (the benchmark's own reference fails: `editeval/188`). The last two are left out of the pass rate.
 
 **Randomness:** 20 tasks draw random test inputs; every program seeds `random` and `numpy` with 0 first, so a run's result doesn't depend on chance.
+
+**Speed tests:** 14 tasks' tests time the edit and assert a speed-up (for example "3 times faster than the original"): CanItEdit 47, 55 and 60 (both instructions) and EditEval 31, 103, 131, 141, 156, 159, 161 and 167. On GitHub's shared runners even the reference edits failed them now and then. So they run after the other tasks, one at a time, and a failed one is tried up to 3 times; it passes if any try passes. `summary.json` counts the passes that needed a retry (`passed_on_retry`).
 
 ## Running it
 
@@ -35,7 +37,7 @@ Both are public, so the model may have seen some tasks in training: absolute sco
 1. **generate** (uses the cluster): builds `tasks.jsonl`, copies it with `generate.py` and `load_test.py` into the vLLM pod, asks for every edit, and records `vllm-settings.json`. Input `limit` asks only the first N tasks, for a quick check. Input `concurrency` (default 16) sets how many requests are in flight at once; batch shapes can slightly change temperature-0 edits, so compare settings at the same value, and compare values on one setting to check quality under load.
 2. **score** (no cloud credentials): builds the test container, runs the reference edits in it (the job stops unless all pass), then runs the model's edits with no network, a read-only file system, 4 GB of memory, 2 CPUs and 512 processes.
 
-Artifacts: `edit-quality-<run id>` (with the generated code; keep it local) and `edit-quality-<run id>-for-repo` (`scores.csv`, `summary.json`, `run.json`, `vllm-settings.json`; commit this one to `results/`).
+Artifacts: `edit-quality-<run id>-attempt<N>` (with the generated code; keep it local) and `edit-quality-<run id>-attempt<N>-for-repo` (`scores.csv`, `summary.json`, `run.json`, `vllm-settings.json`; commit this one to `results/`). `N` is the run attempt, so re-running the score job adds new artifacts instead of a second pair with the same names.
 
 ## Harness check
 

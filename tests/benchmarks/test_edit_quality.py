@@ -147,3 +147,31 @@ def test_generate_sends_only_instruction_and_code(tmp_path):
     assert [r["task_id"] for r in replies] == ["t/1", "t/2"] and all(r["ok"] for r in replies)
     run = json.loads((tmp_path / "out" / "run.json").read_text())
     assert run["settings"] == "fp8" and run["concurrency"] == 16
+
+
+def test_only_timed_tasks_are_retried_and_only_after_a_fail(tmp_path, monkeypatch):
+    run_tests = _load("run_tests")
+    timed = sorted(run_tests.task_list.TIMED_TASKS)[0]
+    outcomes = {"fail": ["fail", "pass"], "timeout": ["timeout", "pass"], "always": ["fail"] * 5}
+    calls = []
+
+    def fake_run(source, timeout_s):
+        key = next(k for k in outcomes if f"# {k}" in source)
+        calls.append(key)
+        return outcomes[key][sum(c == key for c in calls) - 1], 0.1, ""
+
+    monkeypatch.setattr(run_tests, "run_program", fake_run)
+    rows = {
+        name: run_tests.score(_task(task_id, tests=f"# {name}"), "x = 1", 60)
+        for name, task_id in (("fail", timed), ("timeout", timed), ("always", timed))
+    }
+    assert {k: (r["status"], r["attempts"]) for k, r in rows.items()} == {
+        "fail": ("pass", 2),  # failed once, passed on the second try
+        "timeout": ("timeout", 1),  # a timeout isn't retried
+        "always": ("fail", run_tests.task_list.TIMED_ATTEMPTS),
+    }
+    calls.clear()
+    untimed = run_tests.score(_task("x/plain", tests="# always"), "x = 1", 60)
+    assert (untimed["status"], untimed["attempts"], len(calls)) == ("fail", 1, 1)
+    summary = run_tests.summarize(list(rows.values()))
+    assert summary[timed.split("/")[0]]["passed_on_retry"] == 1
