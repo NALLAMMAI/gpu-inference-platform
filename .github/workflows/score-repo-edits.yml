@@ -1,15 +1,31 @@
 name: Score Repository Edits (Stage 6)
 
-# Stage 6 Part 2: checks the scoring harness (benchmarks/edit_quality/repo_score.py) on the
-# 205 repository tasks without a model. Every original function must go back into its file
-# unchanged; a tidy-up original must fail the change check and the suite must pass; a
-# fix-and-feature task must pass with the commit's own function and fail with the version
-# before it. Downloads on the runner (runs no project code), then runs the projects' own
-# tests in the offline test container. Never runs model output. No cloud credentials,
-# cluster or GPU.
+# Stage 6 Part 2: scores a Run Repository Edits run's saved replies with the repositories'
+# own tests (benchmarks/edit_quality/repo_score.py). Run Repository Edits calls it as its
+# score job; run it on its own with an earlier run's id to score its replies again with the
+# harness on this branch, with no cluster or GPU. Without a run id (and on pull requests)
+# it only checks the harness.
+#
+# Every run first checks the harness without a model: every original function must go back
+# into its file unchanged; a tidy-up original must fail the change check and the suite must
+# pass; a fix-and-feature task must pass with the commit's own function and fail with the
+# version before it. Downloads on the runner (runs no project code), then runs the tests in
+# the offline test container. No cloud credentials: it runs model-written code, only there.
 
 on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: "The Run Repository Edits run whose replies to score"
+        required: true
+        type: string
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The Run Repository Edits run whose replies to score again (empty: only check the harness)"
+        required: false
+        default: ""
+        type: string
   pull_request:
     paths:
       - benchmarks/edit_quality/repo_score.py
@@ -22,10 +38,29 @@ permissions:
   contents: read
 
 jobs:
-  reference:
+  score:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Only to download another run's replies artifact.
+      actions: read
+    env:
+      SOURCE_RUN_ID: ${{ inputs.run_id }}
+      RUN_ID: repo-l4-${{ inputs.run_id }}
+      RESULTS: benchmarks/edit_quality/results/repo-l4-${{ inputs.run_id }}
     steps:
+      - name: Check inputs and name the artifacts
+        id: names
+        run: |
+          [[ -z "$SOURCE_RUN_ID" || "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "bad run_id: $SOURCE_RUN_ID"; exit 1; }
+          # Called from Run Repository Edits: repo-edits-<run id>-attempt<N>.
+          # Scoring an earlier run again: repo-edits-<that run id>-rescore<this run id>-attempt<N>.
+          name="repo-edits-$SOURCE_RUN_ID"
+          if [[ "$SOURCE_RUN_ID" != "${{ github.run_id }}" ]]; then
+            name="$name-rescore${{ github.run_id }}"
+          fi
+          echo "artifact=$name-attempt${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -44,9 +79,6 @@ jobs:
             --pids-limit 512 --user 65534:65534 \
             -v "$PWD/work/prepared:/prepared:ro" -v "$PWD/work/reference:/out" edit-quality-repos \
             python /harness/repo_score.py score --prepared /prepared --mode reference --out /out
-      - name: Summary
-        if: ${{ !cancelled() }}
-        run: |
           {
             echo "### Repository scoring harness: reference check"
             echo
@@ -54,11 +86,76 @@ jobs:
             cat work/reference/reference.json
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Archive the result (no repository code)
+      - name: Archive the reference check (no repository code)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: edit-quality-repo-reference-${{ github.run_id }}-attempt${{ github.run_attempt }}
           path: work/reference/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Download this run's replies
+        if: ${{ inputs.run_id != '' && inputs.run_id == github.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: repo-edits-replies-${{ inputs.run_id }}
+          path: ${{ env.RESULTS }}
+      - name: Download the earlier run's replies
+        if: ${{ inputs.run_id != '' && inputs.run_id != github.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: repo-edits-replies-${{ inputs.run_id }}
+          path: ${{ env.RESULTS }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Test the model's edits (no network, resource limits)
+        if: ${{ inputs.run_id != '' }}
+        run: |
+          set -euo pipefail
+          jq -n --arg source "$SOURCE_RUN_ID" --arg scored "${{ github.run_id }}" \
+            --arg attempt "${{ github.run_attempt }}" --arg sha "${{ github.sha }}" \
+            '{source_run_id: $source, scored_by_run_id: $scored, attempt: $attempt, harness_commit: $sha}' \
+            > "$RESULTS/scored-by.json"
+          mkdir -p scores && chmod 777 scores
+          docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work/prepared:/prepared:ro" -v "$PWD/$RESULTS:/replies:ro" -v "$PWD/scores:/out" \
+            edit-quality-repos \
+            python /harness/repo_score.py score --prepared /prepared --replies /replies/replies.jsonl \
+            --out /out --sandboxed
+          cp scores/scores.csv scores/summary.json "$RESULTS/"
+          {
+            echo "### Repository edits: $(jq -r '.settings' "$RESULTS/run.json"), concurrency $(jq -r '.concurrency' "$RESULTS/run.json")"
+            echo
+            echo "Replies from run $SOURCE_RUN_ID, scored at ${{ github.sha }}."
+            echo
+            echo "| Kind | Passed | Tasks | By repository | Statuses |"
+            echo "| --- | ---: | ---: | --- | --- |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.passed) | \(.value.tasks) | \(.value.by_repo) | \(.value.status) |"' "$RESULTS/summary.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # A re-run of this job keeps the earlier attempt's artifacts, so the names carry the
+      # attempt number (the replies artifact is made once, by the generate job).
+      - name: Archive the full results (with the generated code)
+        if: ${{ always() && inputs.run_id != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: ${{ env.RESULTS }}/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Make a copy for the repository, without the generated code
+        if: ${{ !cancelled() && inputs.run_id != '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "for-repo/$RUN_ID"
+          for f in scores.csv summary.json run.json vllm-settings.json scored-by.json; do
+            if [[ -f "$RESULTS/$f" ]]; then cp "$RESULTS/$f" "for-repo/$RUN_ID/"; fi
+          done
+      - name: Archive the repository copy
+        if: ${{ !cancelled() && inputs.run_id != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.artifact }}-for-repo
+          path: for-repo/
           if-no-files-found: warn
           retention-days: 30

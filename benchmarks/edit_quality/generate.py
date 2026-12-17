@@ -28,7 +28,8 @@ import load_test  # noqa: E402
 async def one(client: httpx.AsyncClient, url: str, model: str, task: dict, args, sem) -> dict:
     body = {
         "model": model,
-        "messages": load_test.build_messages(task, "whole"),
+        # Part 2 tasks (repo_generate.py) carry their own prompt.
+        "messages": task.get("messages") or load_test.build_messages(task, "whole"),
         "max_tokens": args.max_tokens,
         "temperature": 0.0,
     }

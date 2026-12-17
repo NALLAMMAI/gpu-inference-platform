@@ -1,0 +1,148 @@
+name: Run Repository Edits (Stage 6)
+
+# Stage 6 Part 2: scores the running vLLM's edits to the 205 repository tasks
+# (benchmarks/edit_quality/repo_generate.py, repo_score.py).
+# Job 1 (generate) downloads the pinned repositories and builds the prompts on the runner
+# (runs no project code), then runs repo_generate.py inside the existing vLLM pod and saves
+# the replies. It creates no node; it needs the cluster from start-platform.yml, with the
+# vLLM settings to score already deployed.
+# Job 2 (score, in score-repo-edits.yml) never touches the cluster: it checks the harness,
+# then puts the model's functions back and runs the repositories' tests in the test
+# container with no network. Model-written code runs only there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type RUN_REPO_EDITS; asks the existing vLLM pod to edit every task's function, then tests them"
+        required: true
+        type: string
+      limit:
+        description: "Only the first N tasks (a mix of repositories and kinds), for a quick check; 0 = all 205"
+        required: false
+        default: "0"
+        type: string
+      concurrency:
+        description: "Requests in flight at once (1 = no batching). Keep it equal when comparing settings"
+        required: false
+        default: "16"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: "${{ inputs.confirmation == 'RUN_REPO_EDITS' }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Uses the cluster, so it waits for other cluster workflows.
+    concurrency:
+      group: terraform-gke-state
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUN_ID: repo-l4-${{ github.run_id }}
+      RESULTS: benchmarks/edit_quality/results/repo-l4-${{ github.run_id }}
+      LIMIT: ${{ inputs.limit }}
+      CONCURRENCY: ${{ inputs.concurrency }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check inputs
+        run: |
+          [[ "$LIMIT" =~ ^[0-9]+$ ]] || { echo "bad limit: $LIMIT"; exit 1; }
+          [[ "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || { echo "bad concurrency: $CONCURRENCY"; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the prompts (downloads the pinned repositories; runs no project code)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RESULTS"
+          python3 benchmarks/edit_quality/repo_score.py prepare --out work/prepared
+          python3 benchmarks/edit_quality/repo_generate.py prompts --prepared work/prepared --out work/prompts.jsonl
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+        with:
+          install_components: gke-gcloud-auth-plugin
+      - name: Connect to existing GKE cluster
+        run: |
+          ZONE=$(gcloud container clusters list --project "${{ vars.GCP_PROJECT_ID }}" \
+            --filter="name=gpu-inference-learning" --format="value(location)")
+          if [ -z "$ZONE" ]; then
+            echo "::error::Cluster gpu-inference-learning not found. Start the platform first."
+            exit 1
+          fi
+          gcloud container clusters get-credentials gpu-inference-learning \
+            --zone "$ZONE" --project "${{ vars.GCP_PROJECT_ID }}"
+      - name: Confirm GPU node and vLLM are ready (no resources created)
+        run: |
+          set -euo pipefail
+          kubectl wait --for=condition=Ready node \
+            -l cloud.google.com/gke-nodepool=gpu-l4-pool --timeout=30s
+          kubectl rollout status deployment/learning-vllm --timeout=45s
+      - name: Ask for an edit of every task inside the vLLM pod
+        run: |
+          set -euo pipefail
+          POD=$(kubectl get pod -n default -o name | grep '/learning-vllm-' | head -n 1 | cut -d/ -f2)
+          test -n "$POD"
+          # Record what vLLM is running with (same fields as Run Edit Quality).
+          kubectl get pod -n default "$POD" -o json > /tmp/vllm-pod.json
+          NODE=$(jq -r '.spec.nodeName' /tmp/vllm-pod.json)
+          kubectl get node "$NODE" -o json > /tmp/vllm-node.json
+          jq -n --slurpfile pod /tmp/vllm-pod.json --slurpfile node /tmp/vllm-node.json '
+            ($pod[0].spec.containers[] | select(.name == "vllm")) as $c
+            | ($node[0].metadata.labels) as $l
+            | {
+                name: ($pod[0].metadata.annotations["vllm-settings"] // "unknown"),
+                image: $c.image,
+                image_id: ([$pod[0].status.containerStatuses[] | select(.name == "vllm") | .imageID][0]),
+                args: $c.args,
+                pod: $pod[0].metadata.name,
+                node: $node[0].metadata.name,
+                machine_type: $l["node.kubernetes.io/instance-type"],
+                accelerator: $l["cloud.google.com/gke-accelerator"]
+              }' > "$RESULTS/vllm-settings.json"
+          cat "$RESULTS/vllm-settings.json"
+          SETTINGS=$(jq -r '.name' "$RESULTS/vllm-settings.json")
+
+          REMOTE="/tmp/repo-edits-$RUN_ID"
+          kubectl exec -n default "$POD" -- mkdir -p "$REMOTE/out"
+          for f in benchmarks/edit_quality/repo_generate.py benchmarks/edit_quality/generate.py \
+                   benchmarks/instructcoder/load_test.py work/prompts.jsonl; do
+            kubectl exec -i -n default "$POD" -- sh -c "cat > $REMOTE/$(basename "$f")" < "$f"
+          done
+          status=0
+          kubectl exec -n default "$POD" -- python3 "$REMOTE/repo_generate.py" ask \
+            --prompts "$REMOTE/prompts.jsonl" --url http://127.0.0.1:8000 \
+            --settings "$SETTINGS" --limit "$LIMIT" --concurrency "$CONCURRENCY" \
+            --out "$REMOTE/out" || status=1
+          kubectl exec -n default "$POD" -- tar -C "$REMOTE/out" -cf - . | tar -xf - -C "$RESULTS" || status=1
+          kubectl exec -n default "$POD" -- rm -rf "$REMOTE" || true
+          exit "$status"
+      - name: Archive the replies for the scoring job
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-edits-replies-${{ github.run_id }}
+          path: ${{ env.RESULTS }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+  score:
+    needs: generate
+    # The same scoring a later re-score uses. It gets no cloud credentials, because it runs
+    # model-written code.
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/score-repo-edits.yml
+    with:
+      run_id: ${{ github.run_id }}

@@ -394,3 +394,56 @@ def test_repo_score_runs_a_history_task(tmp_path, monkeypatch):
     assert repo_score.run_task(task, trees, None)["status"] == "no function in reply"
     rows, problems = repo_score.reference([task], trees, workers=1)
     assert problems == [] and [r["passed"] for r in rows] == [True, True]
+
+
+def test_repo_generate_builds_prompts():
+    repo_generate = _load("repo_generate")
+    text = (
+        "import os\nfrom typing import (\n    Any,\n)\n\nX = 1\n\n\n"
+        "class Box:\n    def size(self):\n        import re\n"
+    )
+    assert repo_generate.import_lines(text) == "import os\nfrom typing import (\n    Any,\n)"
+    task = {
+        "instruction": "Add type hints.",
+        "file": "pkg/m.py",
+        "function": "Box.size",
+        "original": "    def size(self):\n        return 1\n",
+    }
+    message = repo_generate.user_message(task, "import os")
+    assert "a method of class `Box`" in message
+    assert message.endswith("```python\ndef size(self):\n    return 1\n```")
+    tasks = [
+        {"kind": k, "repo": r, "task_id": f"{k}/{r}/{i}"}
+        for k in ("tidy", "history")
+        for r in "ab"
+        for i in range(2)
+    ]
+    order = [t["task_id"] for t in repo_generate.interleave(tasks)]
+    assert order[:4] == ["history/a/0", "history/b/0", "tidy/a/0", "tidy/b/0"] and len(order) == 8
+
+
+def test_generate_sends_a_task_s_own_messages():
+    import asyncio
+    import types
+
+    generate = _load("generate")
+    sent = {}
+
+    class Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {}}
+
+    class Client:
+        async def post(self, url, json):
+            sent.update(json)
+            return Response()
+
+    messages = [{"role": "user", "content": "hi"}]
+    args = types.SimpleNamespace(max_tokens=10)
+    reply = asyncio.run(
+        generate.one(Client(), "u", "m", {"task_id": "t", "messages": messages}, args, asyncio.Semaphore(1))
+    )
+    assert reply["output"] == "ok" and sent["messages"] == messages
