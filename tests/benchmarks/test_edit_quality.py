@@ -194,3 +194,12 @@ def test_repos_are_pinned_and_suite_counts_are_read(tmp_path):
         '<testsuite tests="3" failures="1" errors="0" skipped="0"/></testsuites>'
     )
     assert repos.counts_from_junit(junit) == {"tests": 8, "failures": 1, "errors": 1, "skipped": 2}
+
+
+def test_metadata_record_is_found_by_importlib(tmp_path):
+    import importlib.metadata
+
+    repos = _load("repos")
+    repos.write_metadata(repos.REPOS["click"], tmp_path)
+    found = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions(path=[str(tmp_path)])}
+    assert found == {"click": "8.5.1"}

@@ -117,11 +117,25 @@ def counts_from_unittest(output: str) -> dict:
     }
 
 
+def write_metadata(repo: Repo, folder: Path) -> Path:
+    """A minimal installed-package record (name and version) next to the code.
+
+    The package isn't installed (that needs its build tool, offline), but some tests read
+    its version with importlib.metadata, as click's do. This is what they find instead.
+    """
+    version = repo.tag.removeprefix("v")
+    dist = folder / f"{repo.name.replace('-', '_')}-{version}.dist-info"
+    dist.mkdir()
+    (dist / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {repo.name}\nVersion: {version}\n")
+    return dist
+
+
 def run_suite(repo: Repo, root: Path, timeout_s: float) -> dict:
     """Run the whole suite in a copy of the repository; counts and whether it passed."""
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / repo.name
         shutil.copytree(root, work)
+        write_metadata(repo, work / repo.source)
         junit = Path(tmp) / "junit.xml"
         cmd = [sys.executable, *(a.replace("{junit}", str(junit)) for a in repo.command)]
         env = {
