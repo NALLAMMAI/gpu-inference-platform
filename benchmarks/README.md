@@ -3,7 +3,7 @@
 | Benchmark | Model | When | What it measures |
 | --- | --- | --- | --- |
 | [InstructCoder code-edit benchmark](instructcoder/README.md) | `Qwen/Qwen2.5-Coder-7B-Instruct` | Stage 0 and 1, from November 30, 2026 | Real code-edit requests on one L4: throughput, TTFT, time per token, vLLM vs gateway, requests per second within a latency SLO, edits checked under load. **The current benchmark.** |
-| [Edit quality with tests](edit_quality/README.md) | `Qwen/Qwen2.5-Coder-7B-Instruct` | Stage 6 Part 1, December 16–17, 2026 | Share of edits that pass the task's tests on CanItEdit and EditEval |
+| [Edit quality with tests](edit_quality/README.md) | `Qwen/Qwen2.5-Coder-7B-Instruct` | Stage 6, December 16–17, 2026 | Share of edits that pass the task's tests on CanItEdit and EditEval, and on click, more-itertools and boltons with their own tests |
 | [Official `vllm bench serve` sweep](final-benchmark/README.md) | `Qwen/Qwen3-0.6B` | November 8, 2026 | Synthetic 512-in / 256-out requests at concurrency 1–32, published to Grafana |
 | [Early experiments](early-experiments/) | `Qwen/Qwen3-0.6B` | November 4–5, 2026 | First checks, kept for history: [bursts through the gateway and continuous batching](early-experiments/gateway-tests.md), and [sustained load sent directly to vLLM](early-experiments/exploratory-results.md) |
 

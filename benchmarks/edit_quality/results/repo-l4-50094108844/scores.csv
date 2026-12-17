@@ -1,0 +1,206 @@
+task_id,kind,repo,imports_added,change_made,failed,status,passed,seconds,fixed
+boltons/type_hints/ManyToMany.get,tidy,boltons,2,True,0,pass,True,3.3,
+boltons/type_hints/Table.extend,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/type_hints/strip,tidy,boltons,1,True,0,pass,True,3.1,
+boltons/type_hints/IndexedSet.__init__,tidy,boltons,0,False,0,change not made,False,3.1,
+boltons/type_hints/ThresholdCounter.get_common_count,tidy,boltons,1,True,0,pass,True,3.0,
+boltons/type_hints/first,tidy,boltons,1,True,0,pass,True,3.0,
+boltons/type_hints/augpath,tidy,boltons,1,True,0,pass,True,3.1,
+boltons/type_hints/infer_positional_format_args,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/type_hints/LRI.pop,tidy,boltons,1,True,0,pass,True,3.1,
+boltons/type_hints/soft_sorted,tidy,boltons,1,True,0,pass,True,3.1,
+boltons/type_hints/LRU.__getitem__,tidy,boltons,2,True,0,pass,True,3.1,
+boltons/type_hints/trace_print_hook,tidy,boltons,1,True,0,pass,True,3.1,
+boltons/type_hints/Bits.as_hex,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/type_hints/_StatsProperty.__init__,tidy,boltons,1,False,0,change not made,False,3.1,
+boltons/type_hints/BasePriorityQueue.remove,tidy,boltons,1,True,2,tests fail,False,3.1,
+boltons/docstring/BarrelList._balance_list,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/BarrelList.pop,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/OrderedMultiDict._insert,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/_DeferredLine.__str__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/OrderedMultiDict.__eq__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/ObjectInputType.guess_headers,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/Table._fill,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/LRI._set_key_and_evict_last_in_ll,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/USTimeZone.__init__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/SpooledBytesIO.write,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/GUIDerator.__next__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/CachedFunction.__call__,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/docstring/OrderedMultiDict.__reversed__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/OrderedMultiDict.__reduce__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/docstring/ManyToMany.__delitem__,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/fstrings/FunctionBuilder.remove_arg,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/JSONLIterator.__init__,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/fstrings/ParsedException.to_string,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/OneToOne.__init__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/Callpoint.tb_frame_str,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/SpooledStringIO.write,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/LRI.__init__,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/_format_final_exc_line,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/BufferedSocket.send,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/fstrings/daterange,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/BufferedSocket.recv_size,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/fstrings/floor,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/chunked_iter,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/fstrings/ellipsize,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/fstrings/Callpoint.__repr__,tidy,boltons,0,True,0,pass,True,3.3,
+boltons/rename_local/parse_url,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/JSONLIterator._init_rel_seek,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/Stats._calc_trimean,tidy,boltons,0,True,0,pass,True,3.3,
+boltons/rename_local/CachedMethod.__repr__,tidy,boltons,0,True,0,pass,True,3.3,
+boltons/rename_local/gzip_bytes,tidy,boltons,0,True,0,pass,True,3.3,
+boltons/rename_local/OrderedMultiDict.iterkeys,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/ceil,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/_make_quote_map,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/Stats._calc_median_abs_dev,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/rename_local/backoff_iter,tidy,boltons,0,True,0,pass,True,3.3,
+boltons/rename_local/Stats._get_pow_diffs,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/rename_local/JSONLIterator._align_to_newline,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/rename_local/ContextualCallpoint._populate_context_lines,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/rename_local/URL.__init__,tidy,boltons,0,True,0,pass,True,3.0,
+boltons/rename_local/multi_replace,tidy,boltons,0,True,0,pass,True,3.2,
+boltons/early_return/IndexedSet.add,tidy,boltons,0,True,0,pass,True,3.0,
+boltons/early_return/SpooledIOBase._checkClosed,tidy,boltons,0,False,0,change not made,False,3.0,
+boltons/early_return/SpooledBytesIO.rollover,tidy,boltons,0,True,0,pass,True,3.1,
+boltons/early_return/SpooledStringIO.rollover,tidy,boltons,0,True,0,pass,True,3.1,
+click/type_hints/_FixupStream.__init__,tidy,click,0,True,0,pass,True,6.4,
+click/type_hints/_Option.__init__,tidy,click,0,True,0,pass,True,6.5,
+click/type_hints/DateTime.__init__,tidy,click,0,True,0,pass,True,6.5,
+click/docstring/_OptionParser._get_value_from_state,tidy,click,0,True,0,pass,True,6.4,
+click/docstring/Command.to_info_dict,tidy,click,0,True,0,pass,True,6.3,
+click/docstring/_NumberRangeBase.to_info_dict,tidy,click,0,True,0,pass,True,6.5,
+click/docstring/_FDCapture.stop,tidy,click,0,True,0,pass,True,6.6,
+click/docstring/_OptionParser._process_args_for_options,tidy,click,0,True,0,pass,True,6.7,
+click/docstring/BoolParamType.convert,tidy,click,0,True,0,pass,True,6.7,
+click/docstring/HelpFormatter.__init__,tidy,click,0,True,0,pass,True,6.8,
+click/docstring/Option.get_help_record,tidy,click,0,True,0,pass,True,6.9,
+click/docstring/measure_table,tidy,click,0,True,0,pass,True,6.9,
+click/docstring/TextWrapper.indent_only,tidy,click,0,True,0,pass,True,7.1,
+click/docstring/_OptionParser._process_args_for_args,tidy,click,0,True,0,pass,True,6.7,
+click/docstring/_force_correct_text_reader,tidy,click,0,True,0,pass,True,6.6,
+click/docstring/ProgressBar.render_finish,tidy,click,0,True,0,pass,True,6.8,
+click/docstring/_format_possibilities,tidy,click,0,True,0,pass,True,6.6,
+click/docstring/Context.protected_args,tidy,click,0,True,0,pass,True,6.5,
+click/fstrings/ProgressBar.format_eta,tidy,click,0,True,0,pass,True,6.7,
+click/fstrings/HelpFormatter.write_usage,tidy,click,0,True,54,tests fail,False,7.4,
+click/rename_local/_NumberRangeBase.convert,tidy,click,0,True,0,pass,True,6.5,
+click/rename_local/CliRunner.isolated_filesystem,tidy,click,0,True,0,pass,True,6.5,
+click/rename_local/Context.scope,tidy,click,0,True,0,pass,True,6.2,
+click/rename_local/_tempfilepager,tidy,click,0,True,0,pass,True,6.2,
+click/rename_local/Editor.edit,tidy,click,0,True,0,pass,True,6.2,
+click/rename_local/open_stream,tidy,click,0,True,0,pass,True,6.2,
+click/rename_local/Context.ensure_object,tidy,click,0,True,0,pass,True,6.4,
+click/rename_local/Path.coerce_path_result,tidy,click,0,True,0,pass,True,6.1,
+click/rename_local/_LazyFile.open,tidy,click,0,True,0,pass,True,6.3,
+click/rename_local/Path.convert,tidy,click,0,True,0,pass,True,6.3,
+click/rename_local/edit,tidy,click,0,True,0,pass,True,6.4,
+click/rename_local/Parameter.value_from_envvar,tidy,click,0,True,0,pass,True,6.3,
+click/rename_local/join_options,tidy,click,0,True,0,pass,True,6.6,
+click/rename_local/_unpack_args,tidy,click,0,True,0,pass,True,6.7,
+click/rename_local/Parameter.resolve_envvar_value,tidy,click,0,True,0,pass,True,6.3,
+click/early_return/_LazyFile.close_intelligently,tidy,click,0,True,0,pass,True,6.2,
+more-itertools/type_hints/sieve,tidy,more-itertools,1,True,0,pass,True,26.8,
+more-itertools/type_hints/numeric_range._index_near,tidy,more-itertools,1,True,0,pass,True,26.7,
+more-itertools/type_hints/join_mappings,tidy,more-itertools,2,True,0,pass,True,26.0,
+more-itertools/type_hints/_strong_probable_prime,tidy,more-itertools,0,True,0,pass,True,27.5,
+more-itertools/type_hints/only,tidy,more-itertools,3,True,0,pass,True,27.4,
+more-itertools/type_hints/divide,tidy,more-itertools,2,True,0,pass,True,27.5,
+more-itertools/type_hints/split_at,tidy,more-itertools,1,True,0,pass,True,27.2,
+more-itertools/type_hints/distinct_permutations,tidy,more-itertools,2,True,0,pass,True,26.9,
+more-itertools/type_hints/substrings_indexes,tidy,more-itertools,1,True,0,pass,True,27.1,
+more-itertools/type_hints/minmax,tidy,more-itertools,1,True,0,pass,True,28.5,
+more-itertools/type_hints/iter_suppress,tidy,more-itertools,3,True,0,pass,True,27.4,
+more-itertools/type_hints/matmul,tidy,more-itertools,2,True,0,pass,True,27.9,
+more-itertools/type_hints/map_except,tidy,more-itertools,3,True,0,pass,True,27.2,
+more-itertools/type_hints/collapse,tidy,more-itertools,1,True,0,pass,True,26.7,
+more-itertools/type_hints/seekable.peek,tidy,more-itertools,2,True,0,pass,True,26.8,
+more-itertools/docstring/numeric_range._len,tidy,more-itertools,0,True,0,pass,True,26.2,
+more-itertools/docstring/peekable.__getitem__,tidy,more-itertools,0,True,0,pass,True,27.2,
+more-itertools/docstring/numeric_range.__reversed__,tidy,more-itertools,0,True,0,pass,True,28.3,
+more-itertools/docstring/numeric_range.__contains__,tidy,more-itertools,0,True,0,pass,True,26.9,
+more-itertools/docstring/numeric_range.__eq__,tidy,more-itertools,0,True,0,pass,True,27.4,
+more-itertools/docstring/seekable.relative_seek,tidy,more-itertools,0,True,0,pass,True,27.5,
+more-itertools/docstring/_sliding_window_islice,tidy,more-itertools,0,True,0,pass,True,26.7,
+more-itertools/docstring/callback_iter._reader,tidy,more-itertools,0,True,0,pass,True,26.4,
+more-itertools/docstring/peekable.__bool__,tidy,more-itertools,0,True,0,pass,True,27.9,
+more-itertools/docstring/islice_extended.__getitem__,tidy,more-itertools,0,True,0,pass,True,27.6,
+more-itertools/docstring/_sliding_window_deque,tidy,more-itertools,0,True,0,pass,True,27.6,
+more-itertools/docstring/bucket.__contains__,tidy,more-itertools,0,True,0,pass,True,27.5,
+more-itertools/docstring/_sample_unweighted,tidy,more-itertools,0,True,0,pass,True,29.3,
+more-itertools/docstring/peekable._get_slice,tidy,more-itertools,0,True,0,pass,True,28.1,
+more-itertools/docstring/time_limited.__next__,tidy,more-itertools,0,True,0,pass,True,28.8,
+more-itertools/rename_local/dft,tidy,more-itertools,0,True,0,pass,True,28.8,
+more-itertools/rename_local/classify_unique,tidy,more-itertools,0,True,0,pass,True,28.3,
+more-itertools/rename_local/value_chain,tidy,more-itertools,0,True,0,pass,True,28.5,
+more-itertools/rename_local/is_sorted,tidy,more-itertools,0,True,0,pass,True,29.2,
+more-itertools/rename_local/adjacent,tidy,more-itertools,0,True,0,pass,True,28.9,
+more-itertools/rename_local/_windowed_running_max,tidy,more-itertools,0,True,0,pass,True,29.0,
+more-itertools/rename_local/triplewise,tidy,more-itertools,0,True,0,pass,True,27.7,
+more-itertools/rename_local/chunked_even,tidy,more-itertools,0,False,5,tests fail,False,29.0,
+more-itertools/rename_local/numeric_range.index,tidy,more-itertools,0,True,0,pass,True,28.4,
+more-itertools/rename_local/gray_product,tidy,more-itertools,0,True,0,pass,True,27.9,
+more-itertools/rename_local/split_when,tidy,more-itertools,0,True,11,tests fail,False,28.9,
+more-itertools/rename_local/_factor_pollard,tidy,more-itertools,0,True,0,pass,True,27.7,
+more-itertools/rename_local/polynomial_derivative,tidy,more-itertools,0,True,0,pass,True,28.7,
+more-itertools/rename_local/split_into,tidy,more-itertools,0,True,0,pass,True,28.5,
+more-itertools/rename_local/random_ordered_range,tidy,more-itertools,0,True,0,pass,True,24.2,
+click/history/f67c2bb6c2f0,history,click,0,,2,tests fail,False,0.7,4
+click/history/f25f697a439a,history,click,0,,5,tests fail,False,1.1,0
+click/history/1f9cd54f686e,history,click,0,,1,tests fail,False,1.5,0
+click/history/f316d5cb3aa8,history,click,0,,15,tests fail,False,2.3,0
+click/history/a2ac5839f29f,history,click,0,,0,pass,True,1.3,5
+click/history/047adef258fc,history,click,0,,9,tests fail,False,0.6,2
+click/history/c2ed41490baa,history,click,1,,2,tests fail,False,1.0,1
+click/history/6f85d26dcd50,history,click,0,,1,tests fail,False,0.4,0
+click/history/399919f740bf,history,click,0,,0,pass,True,0.6,1
+click/history/665736bc85a1,history,click,0,,4,tests fail,False,0.6,0
+click/history/4d3db84b2515,history,click,0,,1,tests fail,False,0.6,0
+click/history/7d05a59b9d46,history,click,0,,3,tests fail,False,1.1,0
+click/history/32ae2acd3474,history,click,0,,1,tests fail,False,0.4,0
+click/history/a3321c9ca14d,history,click,0,,12,tests fail,False,0.5,0
+click/history/0551bf53588a,history,click,0,,30,tests fail,False,0.5,0
+click/history/a09c1c655eef,history,click,0,,2,tests fail,False,0.6,0
+click/history/fc6c7c47edd6,history,click,0,,0,pass,True,0.3,1
+click/history/3a3e0350b6a2,history,click,0,,0,pass,True,0.4,2
+click/history/1241abaed4e4,history,click,0,,4,tests fail,False,0.4,0
+click/history/c653ec820093,history,click,0,,28,tests fail,False,1.9,0
+more-itertools/history/67fcf640477c,history,more-itertools,0,,0,pass,True,17.0,1
+more-itertools/history/f89d7a3331ba,history,more-itertools,0,,0,pass,True,16.9,2
+more-itertools/history/e426d256b90b,history,more-itertools,0,,1,tests fail,False,17.8,0
+more-itertools/history/752799b5c88e,history,more-itertools,0,,2,tests fail,False,17.5,0
+more-itertools/history/6b1907de293a,history,more-itertools,0,,2,tests fail,False,18.2,0
+more-itertools/history/7847d4324a58,history,more-itertools,0,,6,tests fail,False,18.0,1
+more-itertools/history/0e6acdf9b607,history,more-itertools,0,,2,tests fail,False,17.4,1
+more-itertools/history/958990e22c4a,history,more-itertools,0,,0,pass,True,16.3,1
+more-itertools/history/d64a7d6971bf,history,more-itertools,0,,0,pass,True,13.6,1
+more-itertools/history/f51a53bfd2fe,history,more-itertools,0,,0,pass,True,15.6,1
+more-itertools/history/43decdd76072,history,more-itertools,0,,1,tests fail,False,13.4,0
+more-itertools/history/edb3346f835c,history,more-itertools,0,,2,tests fail,False,14.7,0
+more-itertools/history/71b46b06fb48,history,more-itertools,0,,0,pass,True,16.9,1
+more-itertools/history/06f31819121e,history,more-itertools,0,,2,tests fail,False,16.7,0
+more-itertools/history/def2d821c0a1,history,more-itertools,0,,1,tests fail,False,9.8,0
+more-itertools/history/d9adeb4e3142,history,more-itertools,0,,1,tests fail,False,8.6,0
+more-itertools/history/b0aa91efbb45,history,more-itertools,0,,2,tests fail,False,11.5,0
+more-itertools/history/5e6ae76a6186,history,more-itertools,0,,0,pass,True,15.6,1
+more-itertools/history/867798d4cec5,history,more-itertools,0,,0,pass,True,16.6,1
+more-itertools/history/b0106bae267a,history,more-itertools,0,,10,tests fail,False,16.8,0
+boltons/history/73e22c90de25,history,boltons,0,,1,tests fail,False,0.5,0
+boltons/history/1cdc0e9d36f3,history,boltons,0,,1,tests fail,False,0.5,0
+boltons/history/5150802911ed,history,boltons,0,,0,pass,True,0.5,1
+boltons/history/a180020c760b,history,boltons,0,,0,pass,True,0.6,4
+boltons/history/5eb6cc045560,history,boltons,0,,0,pass,True,0.5,1
+boltons/history/8789df2cc35a,history,boltons,0,,1,tests fail,False,0.6,0
+boltons/history/f5f5cd867ee9,history,boltons,0,,0,pass,True,0.7,1
+boltons/history/9decba3e5736,history,boltons,0,,2,tests fail,False,0.6,0
+boltons/history/d45cc414e33a,history,boltons,1,,0,pass,True,0.6,1
+boltons/history/91b2bb47ae9b,history,boltons,0,,1,tests fail,False,0.7,0
+boltons/history/448b1db11afd,history,boltons,0,,1,tests fail,False,0.6,0
+boltons/history/1a04b637900c,history,boltons,0,,3,tests fail,False,0.3,0
+boltons/history/c1c25da365cf,history,boltons,0,,0,pass,True,0.3,1
+boltons/history/435774ef8b10,history,boltons,0,,8,tests fail,False,0.4,0
+boltons/history/1f37cce42f8d,history,boltons,0,,2,tests fail,False,0.3,0
+boltons/history/346fc650de37,history,boltons,0,,0,pass,True,0.3,1
+boltons/history/8c3fc2850693,history,boltons,0,,0,pass,True,0.3,1
+boltons/history/ead236e278ca,history,boltons,0,,3,tests fail,False,0.5,0
+boltons/history/1e61524a798e,history,boltons,0,,1,tests fail,False,0.3,0
+boltons/history/609cabe932a1,history,boltons,0,,2,tests fail,False,0.3,0
