@@ -35,6 +35,8 @@ Both are public, so the model may have seen some tasks in training: absolute sco
 
 **Part 2 tidy-up tasks:** [`repo_tasks/tidy_tasks.jsonl`](repo_tasks/tidy_tasks.jsonl) holds the 145 tasks `pick_tidy.py` drew (seed 20261217) in Check Edit Repositories run 49996041257, on December 17, 2026; [`repo_tasks/tidy_summary.md`](repo_tasks/tidy_summary.md) counts them per repository and edit. Each line names the file, function, line range, edit and instruction; the repositories' code isn't committed. To check the list, run that workflow again and compare its `tidy_tasks.jsonl` artifact with this file: the same pinned repositories and seed give the same tasks.
 
+**Part 2 fix-and-feature tasks:** [`repo_tasks/history_tasks.jsonl`](repo_tasks/history_tasks.jsonl) holds the 60 tasks (20 per repository) that `find_history.py` found and checked in Find Edit History Tasks run 50002351424, on December 17, 2026; [`repo_tasks/history_summary.md`](repo_tasks/history_summary.md) shows how many commits each step kept. Each line names the commit, file, function, line range, the tests that fail before the commit and pass after, the commit's first line, and the instruction. The instructions were drafted by hand from each commit and its tests, then reviewed: they say what should change in behaviour, not how to code it. The functions' code and full commit messages aren't committed.
+
 ## Running it
 
 **Run Edit Quality (Stage 6)** (`run-edit-quality.yml`, confirmation `RUN_EDIT_QUALITY`) scores whatever vLLM is running; deploy the settings first with Deploy vLLM. It creates no resources.
