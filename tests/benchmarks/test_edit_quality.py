@@ -469,3 +469,31 @@ def test_repo_score_takes_class_wrapped_methods_and_new_imports():
     # No import above the function: after the module docstring.
     new, added = repo_score.add_imports('"""Doc."""\n\n\ndef f(): ...\n', ["import re"], 4)
     assert new.startswith('"""Doc."""\nimport re\n') and added == 1
+
+
+def test_repo_score_keeps_a_reply_s_type_variables():
+    repo_score = _load("repo_score")
+    reply = (
+        "```python\nfrom typing import TypeVar\nimport typing\n\nT = TypeVar('T')\n"
+        "P = typing.ParamSpec('P')\nN = 3\n\ndef f(x: T) -> T:\n    return x\n```"
+    )
+    _, kept = repo_score.read_reply(reply, "f", "")
+    # Imports and type variables, in order; other top-level code is still dropped.
+    assert kept == [
+        "from typing import TypeVar",
+        "import typing",
+        "T = TypeVar('T')",
+        "P = typing.ParamSpec('P')",
+    ]
+
+    text = "import os\nfrom typing import TypeVar\n\nT = TypeVar('T')\n\n\ndef f(): ...\n"
+    # T is already defined in the file: only P (and the new import) are added, after the imports.
+    new, added = repo_score.add_imports(text, kept, 7)
+    assert added == 2
+    assert new.splitlines()[:4] == [
+        "import os",
+        "from typing import TypeVar",
+        "import typing",
+        "P = typing.ParamSpec('P')",
+    ]
+    assert new.count("T = TypeVar") == 1

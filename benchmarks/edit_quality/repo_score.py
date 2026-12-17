@@ -90,9 +90,9 @@ def read_reply(reply: str | None, name: str, indent: str) -> tuple[str | None, l
 
     Takes the last code block that defines it (the whole reply if it has no block). A method
     may come inside its class (`class Box:` around `def size`). Of the rest of the block only
-    top-level imports are kept, for `put_back` to add to the file (not `from __future__`,
-    which must start a file); anything else in the reply is dropped. (None, []) if no block
-    defines it.
+    top-level imports (not `from __future__`, which must start a file) and type variables
+    (`T = TypeVar("T")`) are kept, in their order, for `put_back` to add to the file;
+    anything else in the reply is dropped. (None, []) if no block defines it.
     """
     if not reply:
         return None, []
@@ -119,10 +119,41 @@ def read_reply(reply: str | None, name: str, indent: str) -> tuple[str | None, l
         imports = [
             "\n".join(code_lines[n.lineno - 1 : n.end_lineno])
             for n in tree.body
-            if isinstance(n, ast.Import) or (isinstance(n, ast.ImportFrom) and n.module != "__future__")
+            if isinstance(n, ast.Import)
+            or (isinstance(n, ast.ImportFrom) and n.module != "__future__")
+            or type_variable(n)
         ]
         return reindent("".join(lines).rstrip("\n") + "\n", indent), imports
     return None, []
+
+
+TYPE_VARIABLES = {"TypeVar", "ParamSpec", "TypeVarTuple"}
+
+
+def type_variable(node: ast.stmt) -> str | None:
+    """The name `node` defines if it is `T = TypeVar(...)` (or ParamSpec, TypeVarTuple)."""
+    if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+        return None
+    target, call = node.targets[0], node.value
+    if not (isinstance(target, ast.Name) and isinstance(call, ast.Call)):
+        return None
+    func = call.func
+    called = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
+    return target.id if called in TYPE_VARIABLES else None
+
+
+def defined_names(tree: ast.Module) -> set[str]:
+    """Names the module's top-level statements bind (assignments, imports, defs, classes)."""
+    names = set()
+    for n in tree.body:
+        if isinstance(n, ast.Import | ast.ImportFrom):
+            names |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        elif isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(n.name)
+        elif isinstance(n, ast.Assign | ast.AnnAssign):
+            for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                names |= {x.id for x in ast.walk(t) if isinstance(x, ast.Name)}
+    return names
 
 
 def edited_function(reply: str | None, name: str, indent: str) -> str | None:
@@ -133,18 +164,25 @@ def edited_function(reply: str | None, name: str, indent: str) -> str | None:
 def add_imports(text: str, imports: list[str], before_line: int) -> tuple[str, int]:
     """(the file with the imports it doesn't already have, how many were added).
 
-    They go after the file's last top-level import above `before_line` (the edited function),
-    or after its docstring and `from __future__` imports if it has none there.
+    `imports` may also hold type variables (see read_reply); one is added only if the file
+    doesn't already define its name. They go after the file's last top-level import above
+    `before_line` (the edited function), or after its docstring if it has none there.
     """
     tree = ast.parse(text)
     stmts = (ast.Import, ast.ImportFrom)
     have = {ast.unparse(n) for n in tree.body if isinstance(n, stmts)}
+    names = defined_names(tree)
     new = []
     for imp in imports:
-        key = ast.unparse(ast.parse(imp).body[0])
-        if key not in have:
-            have.add(key)
-            new.append(imp.rstrip("\n") + "\n")
+        node = ast.parse(imp).body[0]
+        key = ast.unparse(node)
+        var = type_variable(node)
+        if (var in names) if var else (key in have):
+            continue
+        have.add(key)
+        if var:
+            names.add(var)
+        new.append(imp.rstrip("\n") + "\n")
     if not new:
         return text, 0
     above = [n for n in tree.body if n.end_lineno < before_line]
