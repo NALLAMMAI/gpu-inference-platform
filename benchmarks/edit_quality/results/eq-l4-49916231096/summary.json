@@ -1,0 +1,26 @@
+{
+  "mode": "replies",
+  "benchmarks": {
+    "canitedit": {
+      "tasks": 210,
+      "counts": {
+        "fail": 100,
+        "missing_library": 10,
+        "pass": 95,
+        "timeout": 5
+      },
+      "pass_rate": 0.475,
+      "passed_on_retry": 0
+    },
+    "editeval": {
+      "tasks": 194,
+      "counts": {
+        "broken_task": 1,
+        "fail": 72,
+        "pass": 121
+      },
+      "pass_rate": 0.6269,
+      "passed_on_retry": 0
+    }
+  }
+}

@@ -1,0 +1,405 @@
+task_id,benchmark,status,seconds,error,attempts
+canitedit/10/descriptive,canitedit,pass,0.34,,1
+canitedit/10/lazy,canitedit,pass,0.35,,1
+canitedit/11/descriptive,canitedit,fail,0.38,AssertionError,1
+canitedit/11/lazy,canitedit,fail,0.36,AssertionError,1
+canitedit/13/descriptive,canitedit,pass,0.42,,1
+canitedit/13/lazy,canitedit,pass,0.42,,1
+canitedit/14/descriptive,canitedit,pass,0.48,,1
+canitedit/14/lazy,canitedit,pass,0.38,,1
+canitedit/15/descriptive,canitedit,fail,1.19,TypeError: '<=' not supported between instances of 'int' and 'str',1
+canitedit/15/lazy,canitedit,fail,1.18,TypeError: '<=' not supported between instances of 'int' and 'str',1
+canitedit/16/descriptive,canitedit,pass,0.49,,1
+canitedit/16/lazy,canitedit,pass,0.39,,1
+canitedit/17/descriptive,canitedit,fail,0.4,AssertionError,1
+canitedit/17/lazy,canitedit,pass,0.38,,1
+canitedit/18/descriptive,canitedit,pass,0.4,,1
+canitedit/18/lazy,canitedit,pass,0.34,,1
+canitedit/19/descriptive,canitedit,pass,0.39,,1
+canitedit/19/lazy,canitedit,pass,0.4,,1
+canitedit/1/descriptive,canitedit,fail,0.4,"TypeError: string indices must be integers, not 'str'",1
+canitedit/1/lazy,canitedit,fail,0.41,KeyError: 'caesar0',1
+canitedit/20/descriptive,canitedit,fail,0.42,AssertionError,1
+canitedit/20/lazy,canitedit,fail,0.42,AssertionError,1
+canitedit/21/descriptive,canitedit,timeout,60.16,,1
+canitedit/21/lazy,canitedit,timeout,60.19,,1
+canitedit/22/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/22/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/23/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/23/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/24/descriptive,canitedit,pass,0.39,,1
+canitedit/24/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/25/descriptive,canitedit,pass,4.02,,1
+canitedit/25/lazy,canitedit,pass,3.94,,1
+canitedit/26/descriptive,canitedit,missing_library,0.38,ModuleNotFoundError: No module named 'torch',1
+canitedit/26/lazy,canitedit,missing_library,0.41,ModuleNotFoundError: No module named 'torch',1
+canitedit/28/descriptive,canitedit,pass,0.39,,1
+canitedit/28/lazy,canitedit,pass,0.4,,1
+canitedit/29/descriptive,canitedit,pass,0.42,,1
+canitedit/29/lazy,canitedit,timeout,60.08,,1
+canitedit/30/descriptive,canitedit,missing_library,0.37,ModuleNotFoundError: No module named 'torch',1
+canitedit/30/lazy,canitedit,missing_library,0.34,ModuleNotFoundError: No module named 'torch',1
+canitedit/31/descriptive,canitedit,pass,0.39,,1
+canitedit/31/lazy,canitedit,fail,0.38,ValueError,1
+canitedit/32/descriptive,canitedit,fail,0.34,AssertionError,1
+canitedit/32/lazy,canitedit,fail,0.39,AssertionError,1
+canitedit/33/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/33/lazy,canitedit,fail,0.39,AssertionError,1
+canitedit/34/descriptive,canitedit,pass,0.39,,1
+canitedit/34/lazy,canitedit,pass,0.33,,1
+canitedit/35/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/35/lazy,canitedit,fail,0.3,AssertionError,1
+canitedit/36/descriptive,canitedit,pass,0.38,,1
+canitedit/36/lazy,canitedit,pass,0.33,,1
+canitedit/37/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/37/lazy,canitedit,fail,0.39,AssertionError,1
+canitedit/38/descriptive,canitedit,fail,0.3,AssertionError,1
+canitedit/38/lazy,canitedit,fail,0.29,AssertionError,1
+canitedit/39/descriptive,canitedit,fail,0.38,AssertionError,1
+canitedit/39/lazy,canitedit,fail,0.34,AssertionError,1
+canitedit/3/descriptive,canitedit,pass,0.38,,1
+canitedit/3/lazy,canitedit,pass,0.33,,1
+canitedit/40/descriptive,canitedit,pass,0.38,,1
+canitedit/40/lazy,canitedit,pass,0.38,,1
+canitedit/41/descriptive,canitedit,missing_library,0.33,ModuleNotFoundError: No module named 'torch',1
+canitedit/41/lazy,canitedit,missing_library,0.38,ModuleNotFoundError: No module named 'torch',1
+canitedit/44/descriptive,canitedit,fail,0.39,AssertionError,1
+canitedit/44/lazy,canitedit,fail,0.33,AssertionError,1
+canitedit/45/descriptive,canitedit,pass,0.39,,1
+canitedit/45/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/46/descriptive,canitedit,fail,0.33,AssertionError,1
+canitedit/46/lazy,canitedit,pass,0.37,,1
+canitedit/47/descriptive,canitedit,fail,0.15,AssertionError,3
+canitedit/47/lazy,canitedit,fail,2.18,AssertionError,3
+canitedit/48/descriptive,canitedit,fail,0.33,NameError: name 'max_sublstay_sum' is not defined. Did you mean: 'max_subarray_sum'?,1
+canitedit/48/lazy,canitedit,fail,0.38,NameError: name 'max_sublstay_sum' is not defined. Did you mean: 'max_subarray_sum'?,1
+canitedit/49/descriptive,canitedit,fail,0.38,AssertionError,1
+canitedit/49/lazy,canitedit,fail,0.32,AssertionError,1
+canitedit/4/descriptive,canitedit,pass,0.37,,1
+canitedit/4/lazy,canitedit,pass,0.33,,1
+canitedit/50/descriptive,canitedit,fail,0.38,AssertionError,1
+canitedit/50/lazy,canitedit,fail,0.39,AssertionError,1
+canitedit/51/descriptive,canitedit,fail,0.34,"AssertionError: Test 1 Failed: ['CEO', 'Manager3']",1
+canitedit/51/lazy,canitedit,fail,0.39,"AssertionError: Test 1 Failed: ['CEO', 'Manager3']",1
+canitedit/52/descriptive,canitedit,pass,0.88,,1
+canitedit/52/lazy,canitedit,fail,18.02,AssertionError,1
+canitedit/53/descriptive,canitedit,pass,4.57,,1
+canitedit/53/lazy,canitedit,timeout,60.09,,1
+canitedit/55/descriptive,canitedit,fail,0.15,IndexError: list index out of range,3
+canitedit/55/lazy,canitedit,fail,0.9,AssertionError,3
+canitedit/56/descriptive,canitedit,pass,0.42,,1
+canitedit/56/lazy,canitedit,pass,0.42,,1
+canitedit/57/descriptive,canitedit,fail,0.42,AssertionError,1
+canitedit/57/lazy,canitedit,fail,0.4,AssertionError,1
+canitedit/58/descriptive,canitedit,pass,0.39,,1
+canitedit/58/lazy,canitedit,fail,0.39,AssertionError,1
+canitedit/60/descriptive,canitedit,pass,2.94,,1
+canitedit/60/lazy,canitedit,pass,2.92,,1
+canitedit/6/descriptive,canitedit,pass,0.41,,1
+canitedit/6/lazy,canitedit,pass,0.38,,1
+canitedit/7/descriptive,canitedit,pass,0.4,,1
+canitedit/7/lazy,canitedit,pass,0.34,,1
+canitedit/8/descriptive,canitedit,pass,0.39,,1
+canitedit/8/lazy,canitedit,fail,0.39,NameError: name 'Vector' is not defined,1
+canitedit/9/descriptive,canitedit,pass,0.39,,1
+canitedit/9/lazy,canitedit,pass,0.39,,1
+canitedit/59/descriptive,canitedit,fail,4.32,AssertionError,1
+canitedit/59/lazy,canitedit,fail,4.12,AssertionError,1
+canitedit/61/descriptive,canitedit,fail,4.54,AssertionError,1
+canitedit/61/lazy,canitedit,fail,4.69,AssertionError,1
+canitedit/65/descriptive,canitedit,pass,0.42,,1
+canitedit/65/lazy,canitedit,pass,0.42,,1
+canitedit/63/descriptive,canitedit,pass,0.42,,1
+canitedit/63/lazy,canitedit,pass,0.39,,1
+canitedit/66/descriptive,canitedit,fail,1.08,AssertionError,1
+canitedit/66/lazy,canitedit,fail,1.05,AssertionError,1
+canitedit/68/descriptive,canitedit,pass,0.39,,1
+canitedit/68/lazy,canitedit,pass,0.47,,1
+canitedit/67/descriptive,canitedit,fail,0.41,AssertionError: test_worker_invariants did not raise AssertionError,1
+canitedit/67/lazy,canitedit,fail,0.43,AssertionError: test_worker_invariants did not raise AssertionError,1
+canitedit/12/descriptive,canitedit,pass,0.47,,1
+canitedit/12/lazy,canitedit,pass,0.4,,1
+canitedit/70/descriptive,canitedit,pass,0.47,,1
+canitedit/70/lazy,canitedit,pass,0.4,,1
+canitedit/71/descriptive,canitedit,pass,0.4,,1
+canitedit/71/lazy,canitedit,pass,0.41,,1
+canitedit/72/descriptive,canitedit,fail,0.47,IndexError: list index out of range,1
+canitedit/72/lazy,canitedit,pass,0.3,,1
+canitedit/73/descriptive,canitedit,pass,0.41,,1
+canitedit/73/lazy,canitedit,pass,0.4,,1
+canitedit/76/descriptive,canitedit,fail,0.33,AssertionError,1
+canitedit/76/lazy,canitedit,fail,0.41,AssertionError,1
+canitedit/77/descriptive,canitedit,fail,0.53,AssertionError,1
+canitedit/77/lazy,canitedit,fail,0.4,AssertionError,1
+canitedit/78/descriptive,canitedit,missing_library,0.98,ModuleNotFoundError: No module named 'vllm',1
+canitedit/78/lazy,canitedit,missing_library,0.71,ModuleNotFoundError: No module named 'vllm',1
+canitedit/79/descriptive,canitedit,pass,0.41,,1
+canitedit/79/lazy,canitedit,fail,0.47,AssertionError,1
+canitedit/80/descriptive,canitedit,fail,0.4,AssertionError: dequeue() should return 2 as the first element after overwrite,1
+canitedit/80/lazy,canitedit,fail,0.41,AssertionError: dequeue() should return 2 as the first element after overwrite,1
+canitedit/81/descriptive,canitedit,pass,0.49,,1
+canitedit/81/lazy,canitedit,pass,0.47,,1
+canitedit/85/descriptive,canitedit,fail,0.4,AssertionError: No assignments should remain after backtracking.,1
+canitedit/85/lazy,canitedit,fail,0.4,IndexError: list index out of range,1
+canitedit/86/descriptive,canitedit,fail,0.41,AssertionError,1
+canitedit/86/lazy,canitedit,fail,0.5,AssertionError,1
+canitedit/87/descriptive,canitedit,fail,0.5,"AssertionError: Function signature does not match expected. Got add_typed(a: <ast.Name object at 0x7714425c74d0>, b: <ast.Name object at 0x7714425c73d0>): int, expected add_typed(a: int, b: int): int",1
+canitedit/87/lazy,canitedit,fail,0.48,"AssertionError: Function signature does not match expected. Got test_function_with_args(arg1: Any, arg2: Any): str, expected test_function_with_args(arg1, arg2): str",1
+canitedit/88/descriptive,canitedit,fail,2.01,AttributeError: 'DataFrame' object has no attribute 'flat'. Did you mean: 'flags'?,1
+canitedit/88/lazy,canitedit,fail,2.19,ValueError: underlying array is read-only,1
+canitedit/89/descriptive,canitedit,pass,0.34,,1
+canitedit/89/lazy,canitedit,pass,0.39,,1
+canitedit/90/descriptive,canitedit,pass,0.38,,1
+canitedit/90/lazy,canitedit,pass,0.4,,1
+canitedit/91/descriptive,canitedit,pass,0.33,,1
+canitedit/91/lazy,canitedit,pass,0.49,,1
+canitedit/92/descriptive,canitedit,pass,0.39,,1
+canitedit/92/lazy,canitedit,pass,0.42,,1
+canitedit/94/descriptive,canitedit,pass,0.48,,1
+canitedit/94/lazy,canitedit,fail,0.38,TypeError: '<' not supported between instances of 'Label' and 'Label',1
+canitedit/95/descriptive,canitedit,pass,1.53,,1
+canitedit/95/lazy,canitedit,pass,1.47,,1
+canitedit/96/descriptive,canitedit,fail,3.24,"numpy.linalg.LinAlgError: When `allow_singular is False`, the input matrix must be symmetric positive definite.",1
+canitedit/96/lazy,canitedit,fail,3.17,"numpy.linalg.LinAlgError: When `allow_singular is False`, the input matrix must be symmetric positive definite.",1
+canitedit/101/descriptive,canitedit,pass,0.34,,1
+canitedit/101/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/102/descriptive,canitedit,fail,0.42,AssertionError,1
+canitedit/102/lazy,canitedit,fail,0.38,AssertionError,1
+canitedit/2/descriptive,canitedit,pass,0.38,,1
+canitedit/2/lazy,canitedit,pass,0.4,,1
+canitedit/97/descriptive,canitedit,pass,0.41,,1
+canitedit/97/lazy,canitedit,fail,0.4,AttributeError: 'Game' object has no attribute 'nash_equilibriums'. Did you mean: 'nash_equilibrium'?,1
+canitedit/98/descriptive,canitedit,missing_library,0.4,ModuleNotFoundError: No module named 'torch',1
+canitedit/98/lazy,canitedit,missing_library,0.41,ModuleNotFoundError: No module named 'torch',1
+canitedit/99/descriptive,canitedit,fail,0.4,AssertionError: Misses stats failed,1
+canitedit/99/lazy,canitedit,pass,0.4,,1
+canitedit/103/descriptive,canitedit,fail,0.39,IndexError: pop from empty list,1
+canitedit/103/lazy,canitedit,fail,0.4,Exception: Malformed input: insufficient operands for +,1
+canitedit/104/descriptive,canitedit,fail,0.4,AssertionError,1
+canitedit/104/lazy,canitedit,fail,0.4,AssertionError,1
+canitedit/105/descriptive,canitedit,fail,0.48,numpy.linalg.LinAlgError: 0-dimensional array given. Array must be at least two-dimensional,1
+canitedit/105/lazy,canitedit,fail,0.49,TypeError: test_function() takes 1 positional argument but 2 were given,1
+canitedit/106/descriptive,canitedit,pass,0.42,,1
+canitedit/106/lazy,canitedit,pass,0.42,,1
+canitedit/107/descriptive,canitedit,pass,0.32,,1
+canitedit/107/lazy,canitedit,pass,0.51,,1
+canitedit/54/descriptive,canitedit,fail,0.41,Exception,1
+canitedit/54/lazy,canitedit,fail,0.58,AttributeError: 'GoodStrategy' object has no attribute 'board',1
+canitedit/110/descriptive,canitedit,fail,0.58,AttributeError: 'integrator' object has no attribute 'determine_num_steps_middle'. Did you mean: 'determine_stepsize_middle'?,1
+canitedit/110/lazy,canitedit,fail,0.5,AttributeError: 'integrator' object has no attribute 'determine_num_steps_middle'. Did you mean: 'determine_stepsize_middle'?,1
+canitedit/100/descriptive,canitedit,pass,1.21,,1
+canitedit/100/lazy,canitedit,pass,1.16,,1
+canitedit/111/descriptive,canitedit,pass,0.42,,1
+canitedit/111/lazy,canitedit,pass,0.47,,1
+canitedit/112/descriptive,canitedit,fail,0.43,AssertionError,1
+canitedit/112/lazy,canitedit,fail,0.4,TypeError: EllipticCurve.windowed_point_multiplication() missing 1 required positional argument: 'w',1
+canitedit/113/descriptive,canitedit,fail,0.52,NameError: name 'verifier_challenge' is not defined,1
+canitedit/113/lazy,canitedit,fail,0.5,NameError: name 'verifier_challenge' is not defined,1
+canitedit/114/descriptive,canitedit,pass,0.49,,1
+canitedit/114/lazy,canitedit,pass,0.51,,1
+canitedit/115/descriptive,canitedit,pass,0.5,,1
+canitedit/115/lazy,canitedit,pass,0.43,,1
+canitedit/116/descriptive,canitedit,fail,0.49,ValueError: input is not in the language accepted by this grammar,1
+canitedit/116/lazy,canitedit,fail,0.49,ValueError: input is not in the language accepted by this grammar,1
+canitedit/117/descriptive,canitedit,pass,0.48,,1
+canitedit/117/lazy,canitedit,pass,0.39,,1
+canitedit/118/descriptive,canitedit,fail,4.82,NameError: name 'np' is not defined,1
+canitedit/118/lazy,canitedit,fail,4.97,NameError: name 'np' is not defined,1
+canitedit/119/descriptive,canitedit,pass,0.4,,1
+canitedit/119/lazy,canitedit,pass,0.4,,1
+canitedit/120/descriptive,canitedit,pass,0.4,,1
+canitedit/120/lazy,canitedit,fail,0.4,AssertionError,1
+editeval/0,editeval,pass,0.4,,1
+editeval/1,editeval,pass,0.39,,1
+editeval/2,editeval,pass,0.34,,1
+editeval/3,editeval,pass,0.39,,1
+editeval/4,editeval,fail,0.41,AssertionError,1
+editeval/5,editeval,pass,0.39,,1
+editeval/6,editeval,fail,0.3,AssertionError,1
+editeval/7,editeval,fail,0.44,AssertionError,1
+editeval/8,editeval,fail,0.41,AssertionError,1
+editeval/9,editeval,pass,0.46,,1
+editeval/10,editeval,fail,0.34,NameError: name 'longest' is not defined,1
+editeval/11,editeval,pass,0.48,,1
+editeval/12,editeval,pass,0.41,,1
+editeval/13,editeval,pass,0.4,,1
+editeval/14,editeval,fail,0.39,NameError: name 'count_distinct_characters' is not defined. Did you mean: 'count_non_vowel_characters'?,1
+editeval/15,editeval,fail,0.38,AssertionError,1
+editeval/16,editeval,pass,0.41,,1
+editeval/17,editeval,fail,0.42,KeyError: '2',1
+editeval/18,editeval,fail,0.43,AssertionError,1
+editeval/19,editeval,fail,0.47,AssertionError,1
+editeval/20,editeval,fail,0.48,NameError: name 'Tuple' is not defined. Did you mean: 'tuple'?,1
+editeval/21,editeval,fail,0.39,NameError: name 'get_length' is not defined,1
+editeval/22,editeval,pass,0.43,,1
+editeval/23,editeval,fail,0.4,AssertionError,1
+editeval/24,editeval,fail,0.44,AssertionError,1
+editeval/25,editeval,pass,0.48,,1
+editeval/26,editeval,pass,0.51,,1
+editeval/27,editeval,pass,0.4,,1
+editeval/28,editeval,pass,0.38,,1
+editeval/29,editeval,fail,0.45,NameError: name 'max_element' is not defined,1
+editeval/30,editeval,pass,0.32,,1
+editeval/31,editeval,pass,0.27,,1
+editeval/32,editeval,pass,0.41,,1
+editeval/33,editeval,fail,0.47,AssertionError,1
+editeval/34,editeval,fail,0.41,NameError: name 'triangle_area' is not defined,1
+editeval/35,editeval,pass,0.41,,1
+editeval/36,editeval,pass,0.41,,1
+editeval/37,editeval,pass,0.33,,1
+editeval/38,editeval,fail,0.48,AssertionError,1
+editeval/39,editeval,pass,0.47,,1
+editeval/40,editeval,fail,0.4,NameError: name 'monotonic' is not defined,1
+editeval/41,editeval,pass,0.41,,1
+editeval/42,editeval,pass,0.42,,1
+editeval/43,editeval,fail,0.42,AssertionError,1
+editeval/44,editeval,fail,0.4,AssertionError,1
+editeval/45,editeval,fail,0.47,AssertionError,1
+editeval/46,editeval,pass,0.41,,1
+editeval/47,editeval,pass,0.39,,1
+editeval/48,editeval,pass,0.45,,1
+editeval/49,editeval,pass,0.34,,1
+editeval/50,editeval,pass,0.4,,1
+editeval/51,editeval,pass,0.4,,1
+editeval/52,editeval,fail,0.35,AssertionError,1
+editeval/53,editeval,fail,0.33,AssertionError,1
+editeval/54,editeval,fail,0.39,TypeError: '<=' not supported between instances of 'NoneType' and 'int',1
+editeval/55,editeval,fail,0.38,AssertionError,1
+editeval/56,editeval,pass,0.45,,1
+editeval/57,editeval,pass,0.38,,1
+editeval/58,editeval,fail,0.42,AssertionError,1
+editeval/59,editeval,fail,0.43,ValueError: Unknown animal type,1
+editeval/60,editeval,pass,0.41,,1
+editeval/61,editeval,pass,0.45,,1
+editeval/62,editeval,pass,0.51,,1
+editeval/63,editeval,pass,0.33,,1
+editeval/64,editeval,pass,0.4,,1
+editeval/65,editeval,pass,0.4,,1
+editeval/66,editeval,fail,0.5,NameError: name 'self' is not defined,1
+editeval/67,editeval,fail,0.42,AttributeError: 'Logger' object has no attribute 'info_called',1
+editeval/68,editeval,pass,0.42,,1
+editeval/69,editeval,pass,0.4,,1
+editeval/70,editeval,pass,0.5,,1
+editeval/71,editeval,pass,0.49,,1
+editeval/72,editeval,fail,0.5,AssertionError,1
+editeval/73,editeval,pass,0.38,,1
+editeval/74,editeval,fail,0.48,AssertionError,1
+editeval/75,editeval,pass,0.39,,1
+editeval/76,editeval,fail,0.43,AssertionError: Expected ValueError.,1
+editeval/77,editeval,pass,0.42,,1
+editeval/78,editeval,pass,0.39,,1
+editeval/80,editeval,pass,0.4,,1
+editeval/81,editeval,pass,0.4,,1
+editeval/82,editeval,fail,0.49,AssertionError,1
+editeval/83,editeval,pass,0.5,,1
+editeval/84,editeval,pass,0.49,,1
+editeval/85,editeval,pass,0.49,,1
+editeval/86,editeval,fail,0.41,AssertionError,1
+editeval/87,editeval,pass,0.41,,1
+editeval/88,editeval,pass,0.43,,1
+editeval/89,editeval,pass,0.36,,1
+editeval/90,editeval,fail,0.47,AssertionError,1
+editeval/91,editeval,fail,0.4,NameError: name 'count_Rectangles' is not defined. Did you mean: 'count_rectangles'?,1
+editeval/92,editeval,pass,0.41,,1
+editeval/93,editeval,fail,0.4,AssertionError,1
+editeval/94,editeval,fail,0.41,AssertionError,1
+editeval/95,editeval,fail,0.56,AssertionError,1
+editeval/96,editeval,fail,0.5,NameError: name 'pair_OR_Sum' is not defined. Did you mean: 'pair_XOR_Sum'?,1
+editeval/97,editeval,pass,0.41,,1
+editeval/98,editeval,pass,0.39,,1
+editeval/99,editeval,pass,0.44,,1
+editeval/100,editeval,fail,0.41,AssertionError,1
+editeval/101,editeval,pass,0.43,,1
+editeval/102,editeval,fail,0.43,ZeroDivisionError: integer modulo by zero,1
+editeval/103,editeval,fail,3.84,AssertionError,3
+editeval/104,editeval,fail,0.46,AssertionError,1
+editeval/105,editeval,fail,0.38,AssertionError,1
+editeval/106,editeval,pass,0.5,,1
+editeval/107,editeval,pass,0.57,,1
+editeval/108,editeval,pass,0.42,,1
+editeval/109,editeval,pass,0.52,,1
+editeval/110,editeval,fail,0.43,NameError: name 'check_Even_Odd_Parity' is not defined. Did you mean: 'check_Even_Parity'?,1
+editeval/111,editeval,fail,0.23,NameError: name 'unique_sublists' is not defined,1
+editeval/112,editeval,pass,0.49,,1
+editeval/113,editeval,pass,0.4,,1
+editeval/114,editeval,fail,0.48,AssertionError,1
+editeval/115,editeval,pass,0.38,,1
+editeval/116,editeval,pass,0.44,,1
+editeval/117,editeval,pass,0.41,,1
+editeval/118,editeval,pass,0.5,,1
+editeval/119,editeval,pass,0.28,,1
+editeval/120,editeval,fail,0.42,AssertionError,1
+editeval/121,editeval,fail,0.38,AssertionError,1
+editeval/122,editeval,fail,0.56,AssertionError,1
+editeval/123,editeval,fail,0.49,AssertionError,1
+editeval/124,editeval,fail,0.5,AssertionError,1
+editeval/125,editeval,pass,0.48,,1
+editeval/126,editeval,pass,0.5,,1
+editeval/127,editeval,pass,0.39,,1
+editeval/128,editeval,pass,0.48,,1
+editeval/129,editeval,fail,0.41,AssertionError,1
+editeval/130,editeval,pass,0.41,,1
+editeval/131,editeval,pass,1.55,,1
+editeval/132,editeval,pass,0.33,,1
+editeval/133,editeval,pass,0.47,,1
+editeval/134,editeval,pass,0.41,,1
+editeval/135,editeval,pass,0.48,,1
+editeval/136,editeval,pass,0.34,,1
+editeval/137,editeval,pass,0.41,,1
+editeval/138,editeval,pass,0.42,,1
+editeval/139,editeval,pass,0.47,,1
+editeval/140,editeval,fail,0.4,TypeError: not all arguments converted during string formatting,1
+editeval/141,editeval,pass,1.0,,1
+editeval/142,editeval,pass,0.49,,1
+editeval/143,editeval,fail,0.48,AssertionError,1
+editeval/144,editeval,pass,0.49,,1
+editeval/145,editeval,pass,0.42,,1
+editeval/146,editeval,pass,0.43,,1
+editeval/147,editeval,fail,0.42,AssertionError,1
+editeval/148,editeval,pass,0.48,,1
+editeval/149,editeval,pass,0.41,,1
+editeval/150,editeval,pass,0.47,,1
+editeval/151,editeval,pass,0.48,,1
+editeval/152,editeval,fail,0.42,AssertionError,1
+editeval/153,editeval,fail,0.42,AssertionError,1
+editeval/154,editeval,fail,0.39,TypeError: search() missing 1 required positional argument: 'n',1
+editeval/155,editeval,fail,0.43,AssertionError,1
+editeval/156,editeval,pass,1.29,,3
+editeval/157,editeval,fail,0.49,ValueError: Invalid month provided,1
+editeval/158,editeval,pass,0.58,,1
+editeval/159,editeval,pass,1.35,,1
+editeval/160,editeval,pass,0.5,,1
+editeval/161,editeval,fail,1.41,AssertionError,3
+editeval/162,editeval,pass,0.56,,1
+editeval/163,editeval,pass,0.37,,1
+editeval/164,editeval,pass,0.4,,1
+editeval/165,editeval,pass,0.44,,1
+editeval/166,editeval,pass,0.42,,1
+editeval/167,editeval,pass,0.51,,1
+editeval/168,editeval,fail,0.41,NameError: name 'get_total_number_of_sequences' is not defined,1
+editeval/169,editeval,fail,0.49,AssertionError: Test case failed for N=9,1
+editeval/170,editeval,pass,0.49,,1
+editeval/171,editeval,pass,0.48,,1
+editeval/172,editeval,pass,0.42,,1
+editeval/173,editeval,pass,0.39,,1
+editeval/174,editeval,pass,0.5,,1
+editeval/175,editeval,pass,0.32,,1
+editeval/176,editeval,pass,0.47,,1
+editeval/177,editeval,pass,0.43,,1
+editeval/178,editeval,fail,0.49,ValueError: max() iterable argument is empty,1
+editeval/179,editeval,pass,0.41,,1
+editeval/180,editeval,pass,0.39,,1
+editeval/181,editeval,pass,0.38,,1
+editeval/182,editeval,pass,0.41,,1
+editeval/183,editeval,pass,0.41,,1
+editeval/184,editeval,pass,0.41,,1
+editeval/185,editeval,pass,0.42,,1
+editeval/186,editeval,fail,0.58,AssertionError: Unexpected error message,1
+editeval/187,editeval,fail,0.42,ValueError: Cannot normalize when there are no tokens.,1
+editeval/188,editeval,broken_task,0.0,the reference uses urllib.parse without importing it,0
+editeval/189,editeval,pass,0.33,,1
+editeval/190,editeval,pass,0.57,,1
+editeval/191,editeval,pass,0.38,,1
+editeval/192,editeval,fail,0.48,AssertionError: String parameter not handled correctly,1
+editeval/193,editeval,pass,0.39,,1
+editeval/194,editeval,fail,0.31,TypeError: 'NoneType' object is not iterable,1
