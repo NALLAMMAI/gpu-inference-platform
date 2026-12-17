@@ -175,3 +175,31 @@ def test_only_timed_tasks_are_retried_and_only_after_a_fail(tmp_path, monkeypatc
     assert (untimed["status"], untimed["attempts"], len(calls)) == ("fail", 1, 1)
     summary = run_tests.summarize(list(rows.values()))
     assert summary[timed.split("/")[0]]["passed_on_retry"] == 1
+
+
+def test_repos_are_pinned_and_suite_counts_are_read(tmp_path):
+    repos = _load("repos")
+    for repo in repos.REPOS.values():
+        assert len(repo.commit) == 40 and int(repo.commit, 16) >= 0  # a full commit hash
+        assert repo.commit in repo.url
+    assert repos.counts_from_unittest("....\nRan 12 tests in 0.5s\n\nFAILED (failures=2, skipped=1)\n") == {
+        "tests": 12,
+        "failures": 2,
+        "errors": 0,
+        "skipped": 1,
+    }
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        '<testsuites><testsuite tests="5" failures="0" errors="1" skipped="2"/>'
+        '<testsuite tests="3" failures="1" errors="0" skipped="0"/></testsuites>'
+    )
+    assert repos.counts_from_junit(junit) == {"tests": 8, "failures": 1, "errors": 1, "skipped": 2}
+
+
+def test_metadata_record_is_found_by_importlib(tmp_path):
+    import importlib.metadata
+
+    repos = _load("repos")
+    repos.write_metadata(repos.REPOS["click"], tmp_path)
+    found = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions(path=[str(tmp_path)])}
+    assert found == {"click": "8.5.1"}

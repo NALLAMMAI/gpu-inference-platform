@@ -1,0 +1,61 @@
+name: Check Edit Repositories (Stage 6)
+
+# Stage 6 Part 2, first step: do the pinned repositories' own test suites pass offline in
+# the test container? Downloads click, more-itertools and boltons at their pinned commits
+# (benchmarks/edit_quality/repos.py), then runs each whole suite with no network.
+# Runs only the repositories' own code, never model output. No cloud credentials, no
+# cluster, no GPU.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - benchmarks/edit_quality/repos.py
+      - benchmarks/edit_quality/repos.Dockerfile
+      - .github/workflows/check-edit-repos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the repositories at their pinned commits
+        run: python3 benchmarks/edit_quality/repos.py fetch --cache-dir work/repos
+      - name: Build the test container
+        run: docker build -t edit-quality-repos -f benchmarks/edit_quality/repos.Dockerfile benchmarks/edit_quality
+      - name: Run each suite offline (no network, read-only, resource limits)
+        run: |
+          set -euo pipefail
+          mkdir -p check && chmod 777 check
+          status=0
+          # /tmp allows running programs (exec): some click tests run a fake pager script
+          # they write there. Part 1's container, for model output, keeps the noexec default.
+          docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work/repos:/repos:ro" -v "$PWD/check:/out" edit-quality-repos \
+            python /harness/repos.py check --cache-dir /repos --out /out || status=$?
+          {
+            echo "### Repository test suites, offline in the test container"
+            echo
+            echo "| Repository | Release | Passed | Tests | Failures | Errors | Skipped | Seconds |"
+            echo "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |"
+            jq -r 'to_entries[] | "| \(.key) | \(.value.tag) | \(.value.passed) | \(.value.tests) | \(.value.failures) | \(.value.errors) | \(.value.skipped) | \(.value.seconds) |"' check/suites.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The last lines of each suite's output, for a failure.
+          jq -r 'to_entries[] | "== \(.key)", (.value.tail // [] | .[])' check/suites.json
+          exit "$status"
+      - name: Archive the result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-repo-suites-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: check/suites.json
+          if-no-files-found: warn
+          retention-days: 30
