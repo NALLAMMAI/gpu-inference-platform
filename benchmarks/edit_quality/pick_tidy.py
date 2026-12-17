@@ -1,9 +1,9 @@
 """Stage 6 Part 2: pick the tidy-up edit tasks (kind 1) by rule, not by hand.
 
 For each repository it lists every function and method in the library code, keeps those
-the test suite runs (coverage from `repos.py check --coverage`) and that are small enough
-for the context, matches each to the edits it needs, and draws up to PER_EDIT per edit at
-random with a fixed seed. Rerunning it on the same repositories gives the same tasks.
+the test suite runs (coverage from `repos.py check --coverage`) that are at least MIN_LINES
+long and small enough for the context, matches each to the edits it needs, and draws up to
+PER_EDIT per edit at random with a fixed seed. Rerunning it on the same repositories gives the same tasks.
 
 It only reads source code with `ast`; it runs nothing. `done()` is the check that an edit
 was made, applied later to the model's edited function.
@@ -24,11 +24,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repos as repo_list  # noqa: E402
 
 SEED = 20261217
-PER_EDIT = 10
+PER_EDIT = 15
 MIN_COVERAGE = 0.8
 # About 1,700 tokens: the function in and the edited function out, plus the file's imports
 # and the instruction, stay well inside the 8,192-token context.
 MAX_CHARS = 6000
+# Shorter functions (such as a 2-line __exit__) make trivial tasks.
+MIN_LINES = 5
 EDITS = ("type_hints", "docstring", "fstrings", "rename_local", "early_return")
 KEEP = " Don't change what it does."
 INSTRUCTIONS = {
@@ -197,7 +199,8 @@ def candidates(fns: list[Function], coverage: dict, source: dict[str, list[str]]
     for fn in fns:
         share = coverage_share(fn, coverage)
         size = sum(len(line) + 1 for line in source[fn.file][fn.start - 1 : fn.end])
-        if share is None or share < MIN_COVERAGE or size > MAX_CHARS:
+        lines = fn.end - fn.start + 1
+        if share is None or share < MIN_COVERAGE or size > MAX_CHARS or lines < MIN_LINES:
             continue
         for edit, params in needs(fn).items():
             if edit == "rename_local":
