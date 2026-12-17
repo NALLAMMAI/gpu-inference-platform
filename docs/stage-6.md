@@ -1,6 +1,6 @@
 # Stage 6: measure edit quality with tests
 
-Status: **Part 1 done** (December 16–17, 2026): every Stage 2 setting scored on CanItEdit and EditEval. Part 2, real repositories, is planned.
+Status: **done** (December 16–17, 2026). Part 1: every Stage 2 setting scored on CanItEdit and EditEval. Part 2: baseline and k3 + fp8 scored on three real repositories with their own tests. The Stage 3 models will be scored on the same tasks as part of Stage 3.
 
 ## Problem
 
@@ -25,7 +25,7 @@ Stage 2 measured speed, but it checked edit quality only coarsely: does the code
 
 **What gets committed:** per-task pass/fail and scores, not the generated code (as in Stage 2).
 
-**Part 2: real repositories,** planned after Part 1: see [Part 2 plan](#part-2-plan-real-repositories).
+**Part 2: real repositories:** see [Part 2 plan](#part-2-plan-real-repositories) and [Part 2 results](#part-2-results).
 
 ## Part 1 results
 
@@ -104,3 +104,22 @@ The `ast` checks only see that a change exists, not that it's right: a wrong typ
 **Size:** about 200 tasks, like Part 1, so one standard error is about 3.5 points.
 
 **Settings:** baseline and k3 + fp8, at 16 requests in flight, then the Stage 3 models. **Checks first:** for kind 1, the original code must pass the suite and fail the change check; for kind 2, the commit's code must pass and the code before it must fail the commit's test. For both, every original function must go back into its file unchanged through the reply parser.
+
+## Part 2 results
+
+Each run asked once for all 205 tasks (145 tidy-up, 60 fix-and-feature) at temperature 0, with 16 requests in flight, on one L4. No request failed, and every reply contained the function and parsed. Each is a single run. Both were scored by [Score Repository Edits](../.github/workflows/score-repo-edits.yml) at commit `3ce5097`, whose harness check passed: every original function goes back into its file unchanged, each suite passes at its release, and every history task passes with the commit's function and fails with the one before it. Per-task scores: `repo-l4-*` in [`benchmarks/edit_quality/results/`](../benchmarks/edit_quality/results/).
+
+| Setting | Tidy-up (145 tasks) | Fix and feature (60 tasks) | Time for 205 edits (min) |
+| --- | ---: | ---: | ---: |
+| baseline | 95.2% (138) | 38.3% (23) | 4.7 |
+| k3 + fp8 | 95.2% (138) | 33.3% (20) | 1.4 |
+
+Tidy-up by edit, the same for both settings: type hints 30 of 33, docstring 45 of 45, f-strings 16 of 17, rename a local variable 43 of 45, early return 4 of 5.
+
+**Tidy-ups almost always pass; fixes and features mostly don't.** Of the baseline's 7 tidy-up failures, 3 returned the function without the change and 4 broke tests (one f-string edit broke 54 click tests). The `ast` checks only see that a change was made, so a wrong type hint passes if the tests do. Fixes and features passed 38%, below CanItEdit's 48%. In 32 of the 37 failures, none of the tests the commit made pass passed; in the other 5, some did.
+
+**k3 + fp8 changed 56 of the 205 replies,** mostly docstrings (28). On tidy-ups, one task went from pass to fail and one from fail to pass. On fixes and features, 3 tasks the baseline passed failed, and none went the other way. With 60 tasks one standard error is about 6 points, and 3 changes all in one direction happen by chance about 1 time in 4, so these two runs don't show a loss. k3 + fp8 made the 205 edits 3.3 times faster.
+
+**The scorer had to accept what the model adds.** Replies sometimes put a method inside its class, or add imports or type variables (`T = TypeVar("T")`) above the function. The scorer keeps those (and drops any other code outside the function). Keeping type variables alone raised the baseline's tidy-up score from 129 to 138.
+
+**What this means:** on real code, as in Part 1, k3 + fp8 is safe for tidy-up edits, the bulk-edit job Stage 2 made faster. Fixes and features are where the 7B model is weak, and where a possible small cost of k3 + fp8 would show; telling would need repeated runs or more tasks. The Stage 3 models will be scored on the same 205 tasks.

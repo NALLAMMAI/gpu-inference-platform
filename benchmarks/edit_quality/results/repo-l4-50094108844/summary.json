@@ -1,0 +1,29 @@
+{
+  "tidy": {
+    "tasks": 145,
+    "passed": 138,
+    "by_repo": {
+      "boltons": 60,
+      "click": 35,
+      "more-itertools": 43
+    },
+    "status": {
+      "pass": 138,
+      "change not made": 3,
+      "tests fail": 4
+    }
+  },
+  "history": {
+    "tasks": 60,
+    "passed": 20,
+    "by_repo": {
+      "boltons": 8,
+      "click": 4,
+      "more-itertools": 8
+    },
+    "status": {
+      "tests fail": 40,
+      "pass": 20
+    }
+  }
+}

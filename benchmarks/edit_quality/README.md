@@ -2,7 +2,7 @@
 
 Scores the model's code edits by running tests, instead of comparing them with a reference by eye. Plan and results: [`docs/stage-6.md`](../../docs/stage-6.md).
 
-**Status:** Part 1 scored December 16–17, 2026: six runs (four settings, three loads). Results: [`docs/stage-6.md`](../../docs/stage-6.md#part-1-results); per-task scores in [`results/`](results/).
+**Status:** Part 1 scored December 16–17, 2026: six runs (four settings, three loads). Part 2 scored December 17, 2026: baseline and k3 + fp8 on the 205 repository tasks. Results: [`docs/stage-6.md`](../../docs/stage-6.md#part-1-results) ([Part 2](../../docs/stage-6.md#part-2-results)); per-task scores in [`results/`](results/) (`eq-l4-*` for Part 1, `repo-l4-*` for Part 2)
 
 ## Benchmarks
 
