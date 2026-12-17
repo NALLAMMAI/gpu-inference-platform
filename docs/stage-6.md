@@ -25,7 +25,7 @@ Stage 2 measured speed, but it checked edit quality only coarsely: does the code
 
 **What gets committed:** per-task pass/fail and scores, not the generated code (as in Stage 2).
 
-**Part 2 (later): real repositories.** A few pinned open-source Python repositories with good test suites, with edit tasks written for them, scored by the repositories' own tests. This is closer to the customer's bulk-edit job, and planned after part 1 works.
+**Part 2: real repositories,** planned after Part 1: see [Part 2 plan](#part-2-plan-real-repositories).
 
 ## Part 1 results
 
@@ -61,3 +61,46 @@ CanItEdit leaves out 10 tasks that need `torch` or `vllm`, which the test contai
 At least 13 of the interface failures renamed a function nobody asked to rename (for example `count_distinct_characters` to `count_non_vowel_characters`). On CanItEdit the detailed instructions scored 51% and the short ("lazy") ones 44%; 42 problems were solved with both.
 
 **What this means:** the speed-ups from Stage 2 are safe to use, and better quality has to come from the prompt or the model. A prompt rule against renaming is cheap to try; a larger model is Stage 3. EditEval is in-distribution (see [Plan](#plan)), so CanItEdit's 48% is the independent score.
+
+## Part 2 plan: real repositories
+
+**Why:** CanItEdit and EditEval tasks are short, self-contained programs. A real bulk-edit job changes code inside a project, where an edit can break callers and other tests. Part 2 scores the same settings on real code, with each project's own test suite.
+
+**Repositories,** pinned to a release, downloaded at run time (not committed):
+
+| Repository | Release | License | Why |
+| --- | --- | --- | --- |
+| [pallets/click](https://github.com/pallets/click) | 8.5.1 | BSD-3-Clause | Command-line library; large pytest suite |
+| [more-itertools/more-itertools](https://github.com/more-itertools/more-itertools) | v11.2.1 | MIT | Many small, independent functions; standard-library tests |
+| [mahmoud/boltons](https://github.com/mahmoud/boltons) | 26.2.0 | BSD-3-Clause | About 30 utility modules of mixed style; pytest suite |
+
+None of the three needs other packages at run time, so their tests can run in the no-network test container with only pytest added. Before any task is written, each suite must pass, offline, in that container at the pinned release.
+
+**What one task is:** one function or method, with its file's imports for context, and an instruction. The model returns the edited function; the harness puts it back into the file and runs the repository's tests. Whole files don't fit: most of these modules are longer than the 8,192-token context allows for a file in and a file out.
+
+**Tasks are chosen by scripts, not by hand,** so neither easy nor hard ones are picked on purpose. The scripts and the task list they make (repository, file, function, instruction, and for history tasks the commit) are committed; the repositories' code isn't. The list is reviewed before any run.
+
+**Kind 1: tidy-up edits** (about 150), like a bulk-edit job. They must not change behaviour, so a task passes if the whole test suite still passes **and** a check with `ast` finds the change was made: returning the code unchanged fails.
+
+| Edit | Asked only if the function… | Done if… |
+| --- | --- | --- |
+| Add type hints | has an argument or return without a hint | every argument and the return have one |
+| Add a docstring | has none | it has one |
+| Use f-strings | formats strings with `%` or `.format()` | none of those are left |
+| Rename a local variable | has a local variable with a one- or two-letter name (not a loop counter such as `i`) | the old name is gone and the new one has at least 3 letters |
+| Use an early return | has an `if` around its whole body | that `if` is gone |
+
+How functions are picked:
+
+1. List every function and method in the library code, with its size.
+2. Keep those the test suite runs, measured with coverage: at least 80% of their lines. Otherwise a passing suite proves nothing.
+3. Keep those small enough to fit in the context, and match each to the edits it needs (no type-hint task for a function that has hints).
+4. Draw 10 per edit per repository (fewer where fewer qualify) at random, with a fixed seed, so anyone rerunning the script gets the same tasks. Each instruction comes from a fixed template, such as "Add type hints to every argument and the return value of `{function}`. Don't change what it does."
+
+The `ast` checks only see that a change exists, not that it's right: a wrong type hint passes if the tests do.
+
+**Kind 2: fixes and features from the project's history** (up to 20 per repository). A script searches each repository's history before the pinned release for commits that change one function in the library code and add or change a test, where that test fails before the commit and passes after it. It takes the newest that fit the context. The model gets the function before the commit and an instruction made from the commit message, or the issue it closes, lightly cleaned up; it passes if the commit's test passes and the rest of the suite still passes. How many commits qualify is the first thing to find out.
+
+**Size:** about 200 tasks, like Part 1, so one standard error is about 3.5 points.
+
+**Settings:** baseline and k3 + fp8, at 16 requests in flight, then the Stage 3 models. **Checks first:** for kind 1, the original code must pass the suite and fail the change check; for kind 2, the commit's code must pass and the code before it must fail the commit's test.
