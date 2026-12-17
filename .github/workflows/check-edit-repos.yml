@@ -35,7 +35,9 @@ jobs:
           set -euo pipefail
           mkdir -p check && chmod 777 check
           status=0
-          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+          # /tmp allows running programs (exec): some click tests run a fake pager script
+          # they write there. Part 1's container, for model output, keeps the noexec default.
+          docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
             --pids-limit 512 --user 65534:65534 \
             -v "$PWD/work/repos:/repos:ro" -v "$PWD/check:/out" edit-quality-repos \
             python /harness/repos.py check --cache-dir /repos --out /out || status=$?

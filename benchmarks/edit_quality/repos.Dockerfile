@@ -1,7 +1,7 @@
 # Test container for Stage 6 Part 2: runs the pinned repositories' own test suites.
 # Built with network access (to install pytest and coverage); run with none:
 #   docker build -t edit-quality-repos -f benchmarks/edit_quality/repos.Dockerfile benchmarks/edit_quality
-#   docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+#   docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
 #     --pids-limit 512 --user 65534:65534 -v "$PWD/work/repos:/repos:ro" -v "$PWD/check:/out" \
 #     edit-quality-repos python /harness/repos.py check --cache-dir /repos --out /out
 # Separate from the Part 1 image (Dockerfile), so Part 1 scores keep the same container.
