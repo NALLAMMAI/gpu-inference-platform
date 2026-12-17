@@ -4,9 +4,9 @@ name: Run Edit Quality (Stage 6)
 # Job 1 (generate) builds the CanItEdit + EditEval task list, runs generate.py inside the
 # existing vLLM pod, and saves the replies. It creates no node; it needs the cluster from
 # start-platform.yml, with the vLLM settings to score already deployed.
-# Job 2 (score) never touches the cluster: it builds the test container, checks it with the
-# benchmarks' own reference edits (must all pass), then runs the model's edits against the
-# tests with no network. Model-written code runs only there.
+# Job 2 (score, in score-edit-quality.yml) never touches the cluster: it builds the test
+# container, checks it with the benchmarks' own reference edits (must all pass), then runs
+# the model's edits against the tests with no network. Model-written code runs only there.
 
 on:
   workflow_dispatch:
@@ -138,73 +138,11 @@ jobs:
 
   score:
     needs: generate
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    # No cloud credentials in this job: it runs model-written code.
+    # The same scoring a later re-score uses: score-edit-quality.yml. It gets no cloud
+    # credentials, because it runs model-written code.
     permissions:
       contents: read
-    env:
-      RUN_ID: eq-l4-${{ github.run_id }}
-      RESULTS: benchmarks/edit_quality/results/eq-l4-${{ github.run_id }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: edit-quality-replies-${{ github.run_id }}
-          path: .
-      - name: Build the test container
-        run: docker build -t edit-quality-tests benchmarks/edit_quality
-      - name: Check the container with the benchmarks' reference edits (must all pass)
-        run: |
-          set -euo pipefail
-          mkdir -p check && chmod 777 check
-          # Every run, in case a library version changes what the tests see.
-          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
-            --pids-limit 512 --user 65534:65534 \
-            -v "$PWD/work:/in:ro" -v "$PWD/check:/out" edit-quality-tests \
-            python /harness/run_tests.py --tasks /in/tasks.jsonl --mode reference --out /out
-          jq -e '[.benchmarks[].pass_rate] | all(. == 1)' check/summary.json \
-            || { echo "::error::A reference edit failed: the test container is broken"; cat check/summary.json; exit 1; }
-      - name: Test the model's edits (no network, resource limits)
-        run: |
-          set -euo pipefail
-          mkdir -p scores && chmod 777 scores
-          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
-            --pids-limit 512 --user 65534:65534 \
-            -v "$PWD/work:/in:ro" -v "$PWD/$RESULTS:/replies:ro" -v "$PWD/scores:/out" edit-quality-tests \
-            python /harness/run_tests.py --tasks /in/tasks.jsonl --replies /replies/replies.jsonl \
-            --out /out --sandboxed
-          cp scores/scores.csv scores/summary.json "$RESULTS/"
-          {
-            echo "### Edit quality: $(jq -r '.settings' "$RESULTS/run.json"), concurrency $(jq -r '.concurrency' "$RESULTS/run.json")"
-            echo
-            echo "| Benchmark | Pass rate | Counts |"
-            echo "| --- | ---: | --- |"
-            jq -r '.benchmarks | to_entries[] | "| \(.key) | \(.value.pass_rate) | \(.value.counts) |"' "$RESULTS/summary.json"
-          } >> "$GITHUB_STEP_SUMMARY"
-      # A re-run of this job keeps the earlier attempt's artifacts, so the names carry the
-      # attempt number (the replies artifact above is made once, by the generate job).
-      - name: Archive the full results (with the generated code)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: edit-quality-${{ github.run_id }}-attempt${{ github.run_attempt }}
-          path: ${{ env.RESULTS }}/
-          if-no-files-found: warn
-          retention-days: 30
-      - name: Make a copy for the repository, without the generated code
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          mkdir -p "for-repo/$RUN_ID"
-          for f in scores.csv summary.json run.json vllm-settings.json; do
-            if [[ -f "$RESULTS/$f" ]]; then cp "$RESULTS/$f" "for-repo/$RUN_ID/"; fi
-          done
-      - name: Archive the repository copy
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: edit-quality-${{ github.run_id }}-attempt${{ github.run_attempt }}-for-repo
-          path: for-repo/
-          if-no-files-found: warn
-          retention-days: 30
+      actions: read
+    uses: ./.github/workflows/score-edit-quality.yml
+    with:
+      run_id: ${{ github.run_id }}
