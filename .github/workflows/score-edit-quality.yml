@@ -1,0 +1,130 @@
+name: Score Edit Quality (Stage 6)
+
+# Tests a Run Edit Quality run's saved edits (benchmarks/edit_quality/run_tests.py).
+# Run Edit Quality calls it as its score job. Run it on its own to score an earlier run's
+# edits again with the harness on the branch it runs from: it downloads that run's replies
+# artifact, so it needs no cluster and no GPU, and it creates no cloud resources.
+# No cloud credentials here: it runs model-written code, only inside the test container
+# with no network.
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: "The Run Edit Quality run whose edits to score"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "The Run Edit Quality run whose edits to score again (its replies artifact must still exist)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Only to download another run's replies artifact.
+      actions: read
+    env:
+      SOURCE_RUN_ID: ${{ inputs.run_id }}
+      RUN_ID: eq-l4-${{ inputs.run_id }}
+      RESULTS: benchmarks/edit_quality/results/eq-l4-${{ inputs.run_id }}
+    steps:
+      - name: Check inputs and name the artifacts
+        id: names
+        run: |
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || { echo "bad run_id: $SOURCE_RUN_ID"; exit 1; }
+          # Called from Run Edit Quality: edit-quality-<run id>-attempt<N>.
+          # Scoring an earlier run again: edit-quality-<that run id>-rescore<this run id>-attempt<N>.
+          name="edit-quality-$SOURCE_RUN_ID"
+          if [[ "$SOURCE_RUN_ID" != "${{ github.run_id }}" ]]; then
+            name="$name-rescore${{ github.run_id }}"
+          fi
+          echo "artifact=$name-attempt${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - name: Download this run's edits
+        if: ${{ inputs.run_id == github.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: edit-quality-replies-${{ inputs.run_id }}
+          path: .
+      - name: Download the earlier run's edits
+        if: ${{ inputs.run_id != github.run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          name: edit-quality-replies-${{ inputs.run_id }}
+          path: .
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Record which harness scored it
+        run: |
+          jq -n --arg source "$SOURCE_RUN_ID" --arg scored "${{ github.run_id }}" \
+            --arg attempt "${{ github.run_attempt }}" --arg sha "${{ github.sha }}" \
+            '{source_run_id: $source, scored_by_run_id: $scored, attempt: $attempt, harness_commit: $sha}' \
+            > "$RESULTS/scored-by.json"
+          cat "$RESULTS/scored-by.json"
+      - name: Build the test container
+        run: docker build -t edit-quality-tests benchmarks/edit_quality
+      - name: Check the container with the benchmarks' reference edits (must all pass)
+        run: |
+          set -euo pipefail
+          mkdir -p check && chmod 777 check
+          # Every run, in case a library version changes what the tests see.
+          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work:/in:ro" -v "$PWD/check:/out" edit-quality-tests \
+            python /harness/run_tests.py --tasks /in/tasks.jsonl --mode reference --out /out
+          jq -e '[.benchmarks[].pass_rate] | all(. == 1)' check/summary.json \
+            || { echo "::error::A reference edit failed: the test container is broken"; cat check/summary.json; exit 1; }
+      - name: Test the model's edits (no network, resource limits)
+        run: |
+          set -euo pipefail
+          mkdir -p scores && chmod 777 scores
+          docker run --rm --network none --read-only --tmpfs /tmp --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work:/in:ro" -v "$PWD/$RESULTS:/replies:ro" -v "$PWD/scores:/out" edit-quality-tests \
+            python /harness/run_tests.py --tasks /in/tasks.jsonl --replies /replies/replies.jsonl \
+            --out /out --sandboxed
+          cp scores/scores.csv scores/summary.json "$RESULTS/"
+          {
+            echo "### Edit quality: $(jq -r '.settings' "$RESULTS/run.json"), concurrency $(jq -r '.concurrency' "$RESULTS/run.json")"
+            echo
+            echo "Edits from run $SOURCE_RUN_ID, scored at ${{ github.sha }}."
+            echo
+            echo "| Benchmark | Pass rate | Counts | Passed on retry |"
+            echo "| --- | ---: | --- | ---: |"
+            jq -r '.benchmarks | to_entries[] | "| \(.key) | \(.value.pass_rate) | \(.value.counts) | \(.value.passed_on_retry) |"' "$RESULTS/summary.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      # A re-run of this job keeps the earlier attempt's artifacts, so the names carry the
+      # attempt number (the replies artifact is made once, by the generate job).
+      - name: Archive the full results (with the generated code)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.artifact }}
+          path: ${{ env.RESULTS }}/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Make a copy for the repository, without the generated code
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          mkdir -p "for-repo/$RUN_ID"
+          for f in scores.csv summary.json run.json vllm-settings.json scored-by.json; do
+            if [[ -f "$RESULTS/$f" ]]; then cp "$RESULTS/$f" "for-repo/$RUN_ID/"; fi
+          done
+      - name: Archive the repository copy
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.names.outputs.artifact }}-for-repo
+          path: for-repo/
+          if-no-files-found: warn
+          retention-days: 30

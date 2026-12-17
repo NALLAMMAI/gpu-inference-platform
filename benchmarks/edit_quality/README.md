@@ -35,9 +35,11 @@ Both are public, so the model may have seen some tasks in training: absolute sco
 **Run Edit Quality (Stage 6)** (`run-edit-quality.yml`, confirmation `RUN_EDIT_QUALITY`) scores whatever vLLM is running; deploy the settings first with Deploy vLLM. It creates no resources.
 
 1. **generate** (uses the cluster): builds `tasks.jsonl`, copies it with `generate.py` and `load_test.py` into the vLLM pod, asks for every edit, and records `vllm-settings.json`. Input `limit` asks only the first N tasks, for a quick check. Input `concurrency` (default 16) sets how many requests are in flight at once; batch shapes can slightly change temperature-0 edits, so compare settings at the same value, and compare values on one setting to check quality under load.
-2. **score** (no cloud credentials): builds the test container, runs the reference edits in it (the job stops unless all pass), then runs the model's edits with no network, a read-only file system, 4 GB of memory, 2 CPUs and 512 processes.
+2. **score** (no cloud credentials; the steps are in `score-edit-quality.yml`): builds the test container, runs the reference edits in it (the job stops unless all pass), then runs the model's edits with no network, a read-only file system, 4 GB of memory, 2 CPUs and 512 processes.
 
-Artifacts: `edit-quality-<run id>-attempt<N>` (with the generated code; keep it local) and `edit-quality-<run id>-attempt<N>-for-repo` (`scores.csv`, `summary.json`, `run.json`, `vllm-settings.json`; commit this one to `results/`). `N` is the run attempt, so re-running the score job adds new artifacts instead of a second pair with the same names.
+Artifacts: `edit-quality-<run id>-attempt<N>` (with the generated code; keep it local) and `edit-quality-<run id>-attempt<N>-for-repo` (`scores.csv`, `summary.json`, `run.json`, `vllm-settings.json`, and `scored-by.json` with the harness commit; commit this one to `results/`). `N` is the run attempt, so re-running the score job adds new artifacts instead of a second pair with the same names.
+
+**Score Edit Quality (Stage 6)** (`score-edit-quality.yml`, input `run_id`) scores an earlier run's saved edits again with the harness on the branch it runs from, for example after a harness fix. It downloads that run's `edit-quality-replies-<run id>` artifact (kept 30 days), so it needs no cluster or GPU and creates no cloud resources. Its artifacts are `edit-quality-<run id>-rescore<this run id>-attempt<N>` and the matching `-for-repo`. Re-running an old run's score job wouldn't do this: a re-run uses the code of the run's original commit.
 
 ## Harness check
 
