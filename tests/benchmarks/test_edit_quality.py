@@ -203,3 +203,61 @@ def test_metadata_record_is_found_by_importlib(tmp_path):
     repos.write_metadata(repos.REPOS["click"], tmp_path)
     found = {d.metadata["Name"]: d.version for d in importlib.metadata.distributions(path=[str(tmp_path)])}
     assert found == {"click": "8.5.1"}
+
+
+def _fn(pick_tidy, code, name="f"):
+    import ast
+
+    node = next(n for n in ast.walk(ast.parse(code)) if getattr(n, "name", None) == name)
+    return pick_tidy.Function("r", "m.py", name, node.lineno, node.end_lineno, node)
+
+
+def test_tidy_needs_and_done_checks():
+    import ast
+
+    pick_tidy = _load("pick_tidy")
+    messy = (
+        "def f(a, b):\n"
+        "    if a:\n"
+        "        s = '%s-%s' % (a, b)\n"
+        "        for i in range(3):\n"
+        "            s += '{}'.format(i)\n"
+        "        return s\n"
+    )
+    need = pick_tidy.needs(_fn(pick_tidy, messy))
+    assert set(need) == {"type_hints", "docstring", "fstrings", "rename_local", "early_return"}
+    assert need["rename_local"] == {"var": "s"}  # `i` is a loop counter, so it isn't asked
+    tidy = (
+        "def f(a: int, b: int) -> str | None:\n"
+        "    '''Join a and b.'''\n"
+        "    if not a:\n"
+        "        return None\n"
+        "    joined = f'{a}-{b}'\n"
+        "    for i in range(3):\n"
+        "        joined += f'{i}'\n"
+        "    return joined\n"
+    )
+    assert pick_tidy.needs(_fn(pick_tidy, tidy)) == {}
+    node = ast.parse(tidy).body[0]
+    params = {"var": "s", "old_locals": ["i", "s"]}
+    for edit in pick_tidy.EDITS:
+        assert pick_tidy.done(edit, node, params), edit
+        assert not pick_tidy.done(edit, ast.parse(messy).body[0], params), edit
+    # Methods: self needs no hint.
+    method = _fn(pick_tidy, "class A:\n    def m(self, x: int) -> int:\n        return x\n", "m")
+    assert "type_hints" not in pick_tidy.needs(method)
+
+
+def test_tidy_coverage_and_draw_are_repeatable():
+    pick_tidy = _load("pick_tidy")
+    fn = _fn(pick_tidy, "def f(a):\n    b = a\n    c = b\n    return c\n")
+    # The def line (1) doesn't count; 2 of the 3 statements ran.
+    assert pick_tidy.coverage_share(fn, {"m.py": {"executed": [1, 2, 3], "missing": [4]}}) == 2 / 3
+    pool = [
+        {"repo": "r", "file": "m.py", "function": f"f{n}", "edit": e, "params": {"var": "x"}}
+        for n in range(30)
+        for e in ("docstring", "type_hints")
+    ]
+    first, second = pick_tidy.draw(pool, per_edit=10), pick_tidy.draw(pool, per_edit=10)
+    assert first == second and len(first) == 20
+    assert len({t["function"] for t in first}) == 20  # a function is used only once
