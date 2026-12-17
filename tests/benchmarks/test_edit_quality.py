@@ -336,3 +336,61 @@ def test_history_test_names_and_instruction_cleanup(tmp_path):
         find_history.instruction_from("Deprecate it (#3211)", body)
         == "Deprecate it\nFix the handler so it works."
     )
+
+
+def test_repo_score_reads_the_function_from_a_reply():
+    repo_score = _load("repo_score")
+    # Dedented in the reply, with extra code around it: only the method comes back, re-indented.
+    reply = "Sure.\n```python\nimport os\n\ndef size(self) -> int:\n    return len(self.items)\n```\nDone."
+    assert repo_score.edited_function(reply, "Box.size", "    ") == (
+        "    def size(self) -> int:\n        return len(self.items)\n"
+    )
+    # A docstring with ``` in it doesn't end the code block.
+    doc = 'def f():\n    """Like ``x```\n\n    More."""\n    return 1\n'
+    assert repo_score.edited_function("```python\n" + doc + "```\n", "f", "") == doc
+    # The last block that defines it wins; a reply without it gives None.
+    two = "```python\ndef f():\n    return 1\n```\nBetter:\n```python\ndef f():\n    return 2\n```"
+    assert repo_score.edited_function(two, "f", "").endswith("return 2\n")
+    assert repo_score.edited_function("```python\ndef g():\n    pass\n```", "f", "") is None
+    assert repo_score.edited_function(None, "f", "") is None
+    # Spaces on blank lines are kept.
+    assert repo_score.reindent("def f():\n    x = 1\n    \n    return x\n", "  ").splitlines()[2] == "      "
+
+
+def test_repo_score_runs_a_history_task(tmp_path, monkeypatch):
+    repo_score = _load("repo_score")
+    repos = repo_score.repo_list
+    tree = tmp_path / "trees" / "toy-abc"
+    (tree / "pkg").mkdir(parents=True)
+    (tree / "tests").mkdir()
+    (tree / "pkg" / "__init__.py").write_text("")
+    (tree / "pkg" / "m.py").write_text("X = 1\n\n\ndef add(a, b):\n    return a + b\n")
+    (tree / "tests" / "test_m.py").write_text(
+        "from pkg.m import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    )
+    monkeypatch.setitem(
+        repos.REPOS, "toy", repos.Repo("o", "toy", "1.0", "abc", "MIT", ".", "pkg", (*repos.PYTEST, "tests"))
+    )
+    task = {
+        "task_id": "toy/history/abc",
+        "kind": "history",
+        "repo": "toy",
+        "tree": "toy-abc",
+        "file": "pkg/m.py",
+        "function": "add",
+        "start": 4,
+        "end": 5,
+        "test_files": ["tests/test_m.py"],
+        "fail_to_pass": ["tests.test_m::test_add"],
+        # The version before the commit, one line longer.
+        "original": "def add(a, b):\n    # wrong\n    return a - b\n",
+    }
+    trees = tmp_path / "trees"
+    text, span = repo_score.base_file(task, trees)
+    assert span == (4, 6) and "a - b" in text
+    fixed = repo_score.edited_function("```python\ndef add(a, b):\n    return a + b\n```", "add", "")
+    assert repo_score.run_task(task, trees, fixed)["status"] == "pass"
+    assert repo_score.run_task(task, trees, task["original"])["status"] == "tests fail"
+    assert repo_score.run_task(task, trees, None)["status"] == "no function in reply"
+    rows, problems = repo_score.reference([task], trees, workers=1)
+    assert problems == [] and [r["passed"] for r in rows] == [True, True]

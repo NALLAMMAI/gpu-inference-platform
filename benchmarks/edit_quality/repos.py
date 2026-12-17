@@ -41,7 +41,10 @@ class Repo:
 
     @property
     def url(self) -> str:
-        return f"https://codeload.github.com/{self.owner}/{self.name}/tar.gz/{self.commit}"
+        return self.url_at(self.commit)
+
+    def url_at(self, commit: str) -> str:
+        return f"https://codeload.github.com/{self.owner}/{self.name}/tar.gz/{commit}"
 
 
 REPOS = {
@@ -83,20 +86,21 @@ UNITTEST_RAN = re.compile(r"^Ran (\d+) tests? in", re.MULTILINE)
 UNITTEST_COUNTS = re.compile(r"(failures|errors|skipped|expected failures)=(\d+)")
 
 
-def fetch(repo: Repo, cache_dir: Path) -> Path:
-    """The repository at its pinned commit, downloaded once into cache_dir."""
-    root = cache_dir / f"{repo.name}-{repo.commit}"
+def fetch(repo: Repo, cache_dir: Path, commit: str | None = None) -> Path:
+    """The repository at its pinned commit (or another), downloaded once into cache_dir."""
+    commit = commit or repo.commit
+    root = cache_dir / f"{repo.name}-{commit}"
     if root.is_dir():
         return root
     cache_dir.mkdir(parents=True, exist_ok=True)
-    archive = cache_dir / f"{repo.name}-{repo.commit}.tar.gz"
-    with urllib.request.urlopen(repo.url, timeout=60) as resp, archive.open("wb") as f:
+    archive = cache_dir / f"{repo.name}-{commit}.tar.gz"
+    with urllib.request.urlopen(repo.url_at(commit), timeout=60) as resp, archive.open("wb") as f:
         shutil.copyfileobj(resp, f)
     with tarfile.open(archive) as tar:
         tar.extractall(cache_dir, filter="data")  # no links or paths outside cache_dir
     archive.unlink()
     if not root.is_dir():
-        raise RuntimeError(f"{repo.url} did not unpack to {root}")
+        raise RuntimeError(f"{repo.url_at(commit)} did not unpack to {root}")
     return root
 
 
@@ -146,8 +150,12 @@ def read_coverage(report: Path, work: Path) -> dict:
     return out
 
 
-def run_suite(repo: Repo, root: Path, timeout_s: float, coverage: bool = False) -> dict:
+def run_suite(
+    repo: Repo, root: Path, timeout_s: float, coverage: bool = False, files: dict[str, str] | None = None
+) -> dict:
     """Run the whole suite in a copy of the repository; counts and whether it passed.
+
+    files ({path relative to the repository: text}) replace those files in the copy.
 
     With coverage, the suite runs under coverage.py, measuring the library's own code, and
     the result has the lines each file ran and didn't ("coverage").
@@ -155,6 +163,8 @@ def run_suite(repo: Repo, root: Path, timeout_s: float, coverage: bool = False) 
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp) / repo.name
         shutil.copytree(root, work)
+        for rel, text in (files or {}).items():
+            (work / rel).write_text(text, encoding="utf-8")
         write_metadata(repo, work / repo.source)
         junit = Path(tmp) / "junit.xml"
         cmd = [sys.executable, *(a.replace("{junit}", str(junit)) for a in repo.command)]

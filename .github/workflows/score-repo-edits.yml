@@ -1,0 +1,64 @@
+name: Score Repository Edits (Stage 6)
+
+# Stage 6 Part 2: checks the scoring harness (benchmarks/edit_quality/repo_score.py) on the
+# 205 repository tasks without a model. Every original function must go back into its file
+# unchanged; a tidy-up original must fail the change check and the suite must pass; a
+# fix-and-feature task must pass with the commit's own function and fail with the version
+# before it. Downloads on the runner (runs no project code), then runs the projects' own
+# tests in the offline test container. Never runs model output. No cloud credentials,
+# cluster or GPU.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - benchmarks/edit_quality/repo_score.py
+      - benchmarks/edit_quality/repos.py
+      - benchmarks/edit_quality/repos.Dockerfile
+      - benchmarks/edit_quality/repo_tasks/*.jsonl
+      - .github/workflows/score-repo-edits.yml
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the repositories and each task's starting code (runs no project code)
+        run: python3 benchmarks/edit_quality/repo_score.py prepare --out work/prepared
+      - name: Build the test container
+        run: docker build -t edit-quality-repos -f benchmarks/edit_quality/repos.Dockerfile benchmarks/edit_quality
+      - name: Check the harness offline (no network, read-only, resource limits)
+        run: |
+          set -euo pipefail
+          mkdir -p work/reference
+          chmod -R a+rwX work/reference
+          # /tmp allows running programs, as in Check Edit Repositories (click's pager tests).
+          docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work/prepared:/prepared:ro" -v "$PWD/work/reference:/out" edit-quality-repos \
+            python /harness/repo_score.py score --prepared /prepared --mode reference --out /out
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Repository scoring harness: reference check"
+            echo
+            echo '```json'
+            cat work/reference/reference.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive the result (no repository code)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-repo-reference-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: work/reference/
+          if-no-files-found: warn
+          retention-days: 30

@@ -12,5 +12,5 @@ FROM python:3.12.13-slim
 RUN apt-get update && apt-get install -y --no-install-recommends less \
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir pytest==9.2.0 coverage==7.18.0
-COPY repos.py pick_tidy.py find_history.py /harness/
+COPY repos.py pick_tidy.py find_history.py repo_score.py /harness/
 WORKDIR /tmp
