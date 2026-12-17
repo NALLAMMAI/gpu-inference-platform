@@ -297,6 +297,16 @@ def test_history_search_and_verify_find_a_fail_to_pass_commit(tmp_path, monkeypa
             "tests/test_m.py": test,
         },
     )
+    # A change that is later reverted: neither it nor its revert is a candidate.
+    three = test + "\n\ndef test_other():\n    from pkg.m import other\n\n    assert other() == 3\n"
+    undone = commit(
+        "Make other return 3",
+        {"pkg/m.py": add.replace("a - b", "a + b").replace("1", "3"), "tests/test_m.py": three},
+    )
+    commit(
+        f"Revert it\n\nThis reverts commit {undone}.",
+        {"pkg/m.py": add.replace("a - b", "a + b"), "tests/test_m.py": test},
+    )
     # Two functions changed: not a candidate.
     head = commit("Change two functions", {"pkg/m.py": add.replace("a - b", "a + b").replace("1", "2")})
     toy = repos.Repo("o", "toy", "1.0", head, "MIT", ".", "pkg", (*repos.PYTEST, "tests"))
@@ -308,3 +318,21 @@ def test_history_search_and_verify_find_a_fail_to_pass_commit(tmp_path, monkeypa
     result = find_history.verify(found[0], tmp_path / "out" / "snapshots" / "toy" / fixed, 60)
     assert result["status"] == "task"
     assert result["fail_to_pass"] == ["tests.test_m::test_add"]
+
+
+def test_history_test_names_and_instruction_cleanup(tmp_path):
+    find_history = _load("find_history")
+    output = (
+        "FAIL: test_x (tests.test_more.SeekableTest.test_x)\n"
+        "FAIL: test_x (tests.test_more.SeekableTest.test_x)\n"
+        "ERROR: test_y (tests.test_recipes.TailTests.test_y)\n"
+    )
+    assert find_history.failed_tests(tmp_path / "none.xml", output) == [
+        "tests.test_more.SeekableTest::test_x",
+        "tests.test_recipes.TailTests::test_y",
+    ]
+    body = "Fix the handler so it works.\nFix #3700\nRefs #3501\nCloses: #12\nCo-authored-by: A <a@b>"
+    assert (
+        find_history.instruction_from("Deprecate it (#3211)", body)
+        == "Deprecate it\nFix the handler so it works."
+    )

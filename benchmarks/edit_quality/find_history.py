@@ -39,7 +39,11 @@ PER_REPO = 20
 MAX_VERIFY = 60
 UNITTEST_FAILED = re.compile(r"^(?:FAIL|ERROR): (\S+) \((\S+)\)", re.MULTILINE)
 PR_REF = re.compile(r"\s*\((?:#|GH-)\d+\)\s*$")
-TRAILER = re.compile(r"^(?:[A-Za-z-]+-by|Fixes|Closes|Resolves|Refs?)\b[:\s]", re.IGNORECASE)
+# Trailers ("Signed-off-by: ...") and issue links ("Fix #3700", "Closes: #12").
+TRAILER = re.compile(
+    r"^(?:[A-Za-z-]+-by:|(?:Fix(?:es)?|Close[sd]?|Resolve[sd]?|Refs?)\b:?\s*#\d+)", re.IGNORECASE
+)
+REVERTS = re.compile(r"This reverts commit ([0-9a-f]{40})")
 
 
 def git(clone: Path, *args: str, text: bool = True):
@@ -110,13 +114,13 @@ def instruction_from(subject: str, body: str) -> str:
 def search(key: str, clone: Path, out: Path, max_candidates: int = MAX_VERIFY) -> tuple[list[dict], Counter]:
     repo = repo_list.REPOS[key]
     log = git(clone, "log", "--no-merges", "--format=%H%x00%P%x00%s%x00%b%x1e", repo.commit)
-    found, counts = [], Counter()
-    for entry in log.split("\x1e"):
-        if not entry.strip():
-            continue
-        sha, parents, subject, body = entry.strip("\n").split("\x00")
+    entries = [e.strip("\n").split("\x00") for e in log.split("\x1e") if e.strip()]
+    # A revert and the commit it undoes aren't tasks: the pair cancels out.
+    reverted = {m.group(1) for *_, body in entries for m in REVERTS.finditer(body)}
+    found, counts, seen = [], Counter(), set()
+    for sha, parents, subject, body in entries:
         counts["commits"] += 1
-        if len(parents.split()) != 1:
+        if len(parents.split()) != 1 or sha in reverted or REVERTS.search(body):
             continue
         parent = parents.strip()
         status = git(clone, "diff", "--no-renames", "--name-status", parent, sha)
@@ -134,6 +138,9 @@ def search(key: str, clone: Path, out: Path, max_candidates: int = MAX_VERIFY) -
         counts["one function"] += 1
         name, span_before, span_after = change
         old_src, new_src = "".join(lines_of(old, span_before)), "".join(lines_of(new, span_after))
+        if (lib[0], name, old_src, new_src) in seen:
+            continue  # the same change again (re-applied after a revert): keep the newest
+        seen.add((lib[0], name, old_src, new_src))
         if max(len(old_src), len(new_src)) > pick_tidy.MAX_CHARS:
             continue
         counts["candidates"] += 1
@@ -176,8 +183,10 @@ def failed_tests(junit: Path, output: str) -> list[str]:
         for case in ET.parse(junit).getroot().iter("testcase"):
             if case.find("failure") is not None or case.find("error") is not None:
                 failed.append(f"{case.get('classname')}::{case.get('name')}")
-        return failed
-    return [f"{cls}::{name}" for name, cls in UNITTEST_FAILED.findall(output)]
+        return list(dict.fromkeys(failed))
+    # unittest prints "FAIL: test_x (tests.test_more.SomeTest.test_x)" (Python 3.11+).
+    failed = [f"{cls.removesuffix('.' + name)}::{name}" for name, cls in UNITTEST_FAILED.findall(output)]
+    return list(dict.fromkeys(failed))
 
 
 def run_tests(
