@@ -182,11 +182,13 @@ jobs:
             echo "| --- | ---: | --- |"
             jq -r '.benchmarks | to_entries[] | "| \(.key) | \(.value.pass_rate) | \(.value.counts) |"' "$RESULTS/summary.json"
           } >> "$GITHUB_STEP_SUMMARY"
+      # A re-run of this job keeps the earlier attempt's artifacts, so the names carry the
+      # attempt number (the replies artifact above is made once, by the generate job).
       - name: Archive the full results (with the generated code)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: edit-quality-${{ github.run_id }}
+          name: edit-quality-${{ github.run_id }}-attempt${{ github.run_attempt }}
           path: ${{ env.RESULTS }}/
           if-no-files-found: warn
           retention-days: 30
@@ -202,7 +204,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: edit-quality-${{ github.run_id }}-for-repo
+          name: edit-quality-${{ github.run_id }}-attempt${{ github.run_attempt }}-for-repo
           path: for-repo/
           if-no-files-found: warn
           retention-days: 30

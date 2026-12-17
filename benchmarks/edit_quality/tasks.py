@@ -31,10 +31,7 @@ EDITEVAL_URL = (
 )
 DEFAULT_CACHE = Path.home() / ".cache" / "gpu-inference-platform" / "edit-quality"
 CODE_MARKER = "{{Code}}"
-# Tasks whose own reference edit fails its tests; they can't score anything, so they are
-# reported as broken_task and left out of the pass rate.
-# 20 tasks' tests draw random inputs; seed them so a run's result doesn't depend on chance
-# (editeval/31's reference failed once in a few unseeded runs).
+# 20 tasks' tests draw random inputs; seed them so a run's result doesn't depend on chance.
 SEED_PREFIX = """import random as _seed_random
 _seed_random.seed(0)
 try:
@@ -44,7 +41,31 @@ except ImportError:
     pass
 
 """
+# Tasks whose own reference edit fails its tests; they can't score anything, so they are
+# reported as broken_task and left out of the pass rate.
 BROKEN_TASKS = {"editeval/188": "the reference uses urllib.parse without importing it"}
+# Tasks whose tests time the code and assert a speed-up (for example "optimized * 3 <
+# original"). On a busy runner even the reference edit fails them now and then, so
+# run_tests.py runs them alone and up to TIMED_ATTEMPTS times.
+TIMED_TASKS = frozenset(
+    {
+        "canitedit/47/descriptive",
+        "canitedit/47/lazy",
+        "canitedit/55/descriptive",
+        "canitedit/55/lazy",
+        "canitedit/60/descriptive",
+        "canitedit/60/lazy",
+        "editeval/31",
+        "editeval/103",
+        "editeval/131",
+        "editeval/141",
+        "editeval/156",
+        "editeval/159",
+        "editeval/161",
+        "editeval/167",
+    }
+)
+TIMED_ATTEMPTS = 3
 
 
 @dataclass

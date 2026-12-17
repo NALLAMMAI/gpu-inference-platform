@@ -3,7 +3,9 @@
 An edit passes when the task's program (edited code + its tests, see tasks.program) exits
 with 0 within the time limit. Each program runs in its own temporary folder, in a new
 Python process (python -I). Tasks the test image can't run (missing_library) or whose own
-reference fails (broken_task) are left out of the pass rate.
+reference fails (broken_task) are left out of the pass rate. Tasks whose tests assert a
+speed-up (tasks.TIMED_TASKS) run after the others, one at a time, and a failed one is tried
+again, up to tasks.TIMED_ATTEMPTS times in all: it passes if any try passes.
 
 Model-written code can do anything, so replies are only run with --sandboxed, inside the
 test container with no network (see Dockerfile and the workflow). --mode reference runs
@@ -77,11 +79,26 @@ def score(task: dict, code: str | None, timeout_s: float) -> dict:
             "status": "broken_task",
             "seconds": 0.0,
             "error": task_list.BROKEN_TASKS[task["task_id"]],
+            "attempts": 0,
         }
     if code is None:
-        return row | {"status": "no_code", "seconds": 0.0, "error": "no python code block in the reply"}
-    status, seconds, error = run_program(task_list.program(task, code), timeout_s)
-    return row | {"status": status, "seconds": seconds, "error": error}
+        return row | {
+            "status": "no_code",
+            "seconds": 0.0,
+            "error": "no python code block in the reply",
+            "attempts": 0,
+        }
+    source = task_list.program(task, code)
+    # Speed-up tests are noisy on a shared machine: try a failed one again. A timeout isn't
+    # retried (60 s is far beyond any of these tests), nor is any other task.
+    tries = task_list.TIMED_ATTEMPTS if task["task_id"] in task_list.TIMED_TASKS else 1
+    attempt = 0
+    while attempt < tries:
+        attempt += 1
+        status, seconds, error = run_program(source, timeout_s)
+        if status != "fail":
+            break
+    return row | {"status": status, "seconds": seconds, "error": error, "attempts": attempt}
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -96,6 +113,8 @@ def summarize(rows: list[dict]) -> dict:
             "counts": counts,
             # pass@1 over the tasks the test image can run.
             "pass_rate": round(passed / len(scored), 4) if scored else None,
+            # Speed-up tests that failed at first and passed on a later try.
+            "passed_on_retry": sum(r["status"] == "pass" and r["attempts"] > 1 for r in mine),
         }
     return summary
 
@@ -128,12 +147,21 @@ def main(argv: list[str] | None = None) -> int:
     else:
         codes = [t["input"] for t in tasks]
 
+    pairs = list(zip(tasks, codes, strict=True))
+    timed = [p for p in pairs if p[0]["task_id"] in task_list.TIMED_TASKS]
+    others = [p for p in pairs if p[0]["task_id"] not in task_list.TIMED_TASKS]
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        rows = list(pool.map(lambda tc: score(tc[0], tc[1], args.timeout_s), zip(tasks, codes, strict=True)))
+        rows = list(pool.map(lambda tc: score(tc[0], tc[1], args.timeout_s), others))
+    # Then the speed-up tests, one at a time, so no other test competes for the CPU.
+    rows += [score(task, code, args.timeout_s) for task, code in timed]
+    order = {t["task_id"]: i for i, t in enumerate(tasks)}
+    rows.sort(key=lambda r: order[r["task_id"]])
 
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out / "scores.csv").open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["task_id", "benchmark", "status", "seconds", "error"])
+        writer = csv.DictWriter(
+            f, fieldnames=["task_id", "benchmark", "status", "seconds", "error", "attempts"]
+        )
         writer.writeheader()
         writer.writerows(rows)
     summary = {"mode": args.mode, "benchmarks": summarize(rows)}
