@@ -447,3 +447,25 @@ def test_generate_sends_a_task_s_own_messages():
         generate.one(Client(), "u", "m", {"task_id": "t", "messages": messages}, args, asyncio.Semaphore(1))
     )
     assert reply["output"] == "ok" and sent["messages"] == messages
+
+
+def test_repo_score_takes_class_wrapped_methods_and_new_imports():
+    repo_score = _load("repo_score")
+    reply = (
+        "```python\nfrom __future__ import annotations\nimport os\nfrom typing import (\n    Any,\n)\n\n"
+        "X = 1\n\nclass Box:\n    def size(self) -> Any:\n        return 1\n```"
+    )
+    function, imports = repo_score.read_reply(reply, "Box.size", "    ")
+    assert function == "    def size(self) -> Any:\n        return 1\n"
+    # Only imports: not `from __future__` (it must start a file) and not other top-level code.
+    assert imports == ["import os", "from typing import (\n    Any,\n)"]
+    # A method of another class isn't taken.
+    assert repo_score.read_reply(reply, "Other.size", "    ") == (None, [])
+
+    text = '"""Doc."""\nimport os\n\n\ndef f(): ...\n\n\nimport json\n\n\ndef g(): ...\n'
+    # After the last import above the function (line 5), skipping what the file has.
+    new, added = repo_score.add_imports(text, ["import os", "from typing import Any"], 5)
+    assert added == 1 and new.splitlines()[:3] == ['"""Doc."""', "import os", "from typing import Any"]
+    # No import above the function: after the module docstring.
+    new, added = repo_score.add_imports('"""Doc."""\n\n\ndef f(): ...\n', ["import re"], 4)
+    assert new.startswith('"""Doc."""\nimport re\n') and added == 1

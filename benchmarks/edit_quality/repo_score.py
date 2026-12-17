@@ -85,31 +85,74 @@ def same_code(a: str, b: str) -> bool:
     return BLANK_WITH_SPACES.sub("", a) == BLANK_WITH_SPACES.sub("", b)
 
 
-def edited_function(reply: str | None, name: str, indent: str) -> str | None:
-    """The function named `name` from a reply, indented by `indent`, or None.
+def read_reply(reply: str | None, name: str, indent: str) -> tuple[str | None, list[str]]:
+    """(the function named `name`, indented by `indent`; the import statements next to it).
 
-    Takes the last code block that defines it (the whole reply if it has no block), and only
-    that function: anything else in the reply is dropped.
+    Takes the last code block that defines it (the whole reply if it has no block). A method
+    may come inside its class (`class Box:` around `def size`). Of the rest of the block only
+    top-level imports are kept, for `put_back` to add to the file (not `from __future__`,
+    which must start a file); anything else in the reply is dropped. (None, []) if no block
+    defines it.
     """
     if not reply:
-        return None
-    short = name.rsplit(".", 1)[-1]
+        return None, []
+    parts = name.split(".")
+    short, owner = parts[-1], parts[-2] if len(parts) > 1 else None
+    funcs = ast.FunctionDef | ast.AsyncFunctionDef
     for block in reversed(CODE_BLOCK.findall(reply) or [reply]):
         code = textwrap.dedent(block)
         try:
             tree = ast.parse(code)
         except SyntaxError:
             continue
-        defs = [
-            n for n in tree.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == short
-        ]
+        defs = [n for n in tree.body if isinstance(n, funcs) and n.name == short]
+        if not defs and owner:
+            for c in tree.body:
+                if isinstance(c, ast.ClassDef) and c.name == owner:
+                    defs += [n for n in c.body if isinstance(n, funcs) and n.name == short]
         if len(defs) != 1:
             continue
         node = defs[0]
         start = min([d.lineno for d in node.decorator_list] + [node.lineno])
         lines = block.splitlines(keepends=True)[start - 1 : node.end_lineno]
-        return reindent("".join(lines).rstrip("\n") + "\n", indent)
-    return None
+        code_lines = code.splitlines()
+        imports = [
+            "\n".join(code_lines[n.lineno - 1 : n.end_lineno])
+            for n in tree.body
+            if isinstance(n, ast.Import) or (isinstance(n, ast.ImportFrom) and n.module != "__future__")
+        ]
+        return reindent("".join(lines).rstrip("\n") + "\n", indent), imports
+    return None, []
+
+
+def edited_function(reply: str | None, name: str, indent: str) -> str | None:
+    """The function named `name` from a reply, indented by `indent`, or None (see read_reply)."""
+    return read_reply(reply, name, indent)[0]
+
+
+def add_imports(text: str, imports: list[str], before_line: int) -> tuple[str, int]:
+    """(the file with the imports it doesn't already have, how many were added).
+
+    They go after the file's last top-level import above `before_line` (the edited function),
+    or after its docstring and `from __future__` imports if it has none there.
+    """
+    tree = ast.parse(text)
+    stmts = (ast.Import, ast.ImportFrom)
+    have = {ast.unparse(n) for n in tree.body if isinstance(n, stmts)}
+    new = []
+    for imp in imports:
+        key = ast.unparse(ast.parse(imp).body[0])
+        if key not in have:
+            have.add(key)
+            new.append(imp.rstrip("\n") + "\n")
+    if not new:
+        return text, 0
+    above = [n for n in tree.body if n.end_lineno < before_line]
+    at = max((n.end_lineno for n in above if isinstance(n, stmts)), default=0)
+    if not at and above and isinstance(above[0], ast.Expr) and isinstance(above[0].value, ast.Constant):
+        at = above[0].end_lineno  # the module docstring
+    lines = text.splitlines(keepends=True)
+    return "".join(lines[:at] + new + lines[at:]), len(new)
 
 
 def function_node(code: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
@@ -166,23 +209,31 @@ def base_file(task: dict, trees: Path) -> tuple[str, tuple[int, int]]:
     return text, span
 
 
-def put_back(task: dict, trees: Path, function: str) -> str:
+def put_back(task: dict, trees: Path, function: str, imports: list[str] = ()) -> tuple[str, int]:
+    """(the file with the edited function, and the reply's new imports; how many were added).
+
+    Raises SyntaxError if the result doesn't parse.
+    """
     text, span = base_file(task, trees)
     if not task["original"].endswith("\n"):
         function = function.rstrip("\n")  # the function ends the file, which has no final newline
-    return find_history.splice(text, span, function.splitlines(keepends=True))
+    text = find_history.splice(text, span, function.splitlines(keepends=True))
+    if not imports:
+        return text, 0
+    return add_imports(text, list(imports), span[0])
 
 
-def run_task(task: dict, trees: Path, function: str | None) -> dict:
-    """Score one edited function (None when the reply has none)."""
+def run_task(task: dict, trees: Path, function: str | None, imports: list[str] = ()) -> dict:
+    """Score one edited function (None when the reply has none) and the reply's imports."""
     row = {"task_id": task["task_id"], "kind": task["kind"], "repo": task["repo"]}
     if function is None:
         return row | {"status": "no function in reply", "passed": False}
-    new_file = put_back(task, trees, function)
     try:
+        new_file, added = put_back(task, trees, function, imports)
         ast.parse(new_file)
     except SyntaxError:
         return row | {"status": "file doesn't parse", "passed": False}
+    row["imports_added"] = added
     repo = repo_list.REPOS[task["repo"]]
     start = time.perf_counter()
     if task["kind"] == "tidy":
@@ -228,7 +279,9 @@ def reference(tasks: list[dict], trees: Path, workers: int) -> tuple[list[dict],
             problems.append(f"{task['task_id']}: the original isn't at its lines")
         indent = indent_of(task["original"].splitlines()[0])
         reply = "```python\n" + textwrap.dedent(task["original"]).rstrip("\n") + "\n```"
-        if not same_code(put_back(task, trees, edited_function(reply, task["function"], indent) or ""), text):
+        if not same_code(
+            put_back(task, trees, edited_function(reply, task["function"], indent) or "")[0], text
+        ):
             problems.append(f"{task['task_id']}: the original doesn't go back unchanged")
         if task["kind"] == "tidy" and pick_tidy.done(
             task["edit"], function_node(task["original"]), task["params"]
@@ -329,7 +382,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def score(task):
         indent = indent_of(task["original"].splitlines()[0])
-        return run_task(task, trees, edited_function(replies[task["task_id"]], task["function"], indent))
+        function, imports = read_reply(replies[task["task_id"]], task["function"], indent)
+        return run_task(task, trees, function, imports)
 
     with ThreadPoolExecutor(args.workers) as pool:
         rows = list(pool.map(score, tasks))
