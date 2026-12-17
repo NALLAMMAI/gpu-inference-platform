@@ -2,7 +2,9 @@ name: Check Edit Repositories (Stage 6)
 
 # Stage 6 Part 2, first step: do the pinned repositories' own test suites pass offline in
 # the test container? Downloads click, more-itertools and boltons at their pinned commits
-# (benchmarks/edit_quality/repos.py), then runs each whole suite with no network.
+# (benchmarks/edit_quality/repos.py), then runs each whole suite with no network, under
+# coverage. Then it picks the tidy-up edit tasks from the covered functions (pick_tidy.py,
+# which only parses the code).
 # Runs only the repositories' own code, never model output. No cloud credentials, no
 # cluster, no GPU.
 
@@ -11,6 +13,7 @@ on:
   pull_request:
     paths:
       - benchmarks/edit_quality/repos.py
+      - benchmarks/edit_quality/pick_tidy.py
       - benchmarks/edit_quality/repos.Dockerfile
       - .github/workflows/check-edit-repos.yml
 
@@ -40,7 +43,7 @@ jobs:
           docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
             --pids-limit 512 --user 65534:65534 \
             -v "$PWD/work/repos:/repos:ro" -v "$PWD/check:/out" edit-quality-repos \
-            python /harness/repos.py check --cache-dir /repos --out /out || status=$?
+            python /harness/repos.py check --cache-dir /repos --out /out --coverage || status=$?
           {
             echo "### Repository test suites, offline in the test container"
             echo
@@ -51,11 +54,20 @@ jobs:
           # The last lines of each suite's output, for a failure.
           jq -r 'to_entries[] | "== \(.key)", (.value.tail // [] | .[])' check/suites.json
           exit "$status"
+      - name: Pick the tidy-up edit tasks (parses the code; runs nothing)
+        run: |
+          set -euo pipefail
+          python3 benchmarks/edit_quality/pick_tidy.py --cache-dir work/repos --coverage check --out check
+          {
+            echo "### Tidy-up edit tasks"
+            echo
+            cat check/tidy_summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Archive the result
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: edit-quality-repo-suites-${{ github.run_id }}-attempt${{ github.run_attempt }}
-          path: check/suites.json
+          path: check/
           if-no-files-found: warn
           retention-days: 30

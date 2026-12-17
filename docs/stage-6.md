@@ -94,8 +94,8 @@ How functions are picked:
 
 1. List every function and method in the library code, with its size.
 2. Keep those the test suite runs, measured with coverage: at least 80% of their lines. Otherwise a passing suite proves nothing.
-3. Keep those small enough to fit in the context, and match each to the edits it needs (no type-hint task for a function that has hints).
-4. Draw 10 per edit per repository (fewer where fewer qualify) at random, with a fixed seed, so anyone rerunning the script gets the same tasks. Each instruction comes from a fixed template, such as "Add type hints to every argument and the return value of `{function}`. Don't change what it does."
+3. Keep those at least 5 lines long (shorter ones make trivial tasks) and small enough to fit in the context, and match each to the edits it needs (no type-hint task for a function that has hints).
+4. Draw 15 per edit per repository (fewer where fewer qualify) at random, with a fixed seed, so anyone rerunning the script gets the same tasks. Each instruction comes from a fixed template, such as "Add type hints to every argument and the return value of `{function}`. Don't change what it does."
 
 The `ast` checks only see that a change exists, not that it's right: a wrong type hint passes if the tests do.
 
