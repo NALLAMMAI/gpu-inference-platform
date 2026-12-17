@@ -2,7 +2,7 @@
 
 Scores the model's code edits by running tests, instead of comparing them with a reference by eye. Plan and results: [`docs/stage-6.md`](../../docs/stage-6.md).
 
-**Status:** harness built and checked locally (December 17, 2026). No model edits scored yet.
+**Status:** Part 1 scored December 16–17, 2026: six runs (four settings, three loads). Results: [`docs/stage-6.md`](../../docs/stage-6.md#part-1-results); per-task scores in [`results/`](results/).
 
 ## Benchmarks
 
