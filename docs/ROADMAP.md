@@ -1,6 +1,6 @@
 # Roadmap: bulk code editing with a self-hosted coder model
 
-Status as of **December 16, 2026**: Stages 0, 1 and 2 done (Stage 2: speculative decoding, FP8 weights, batch caps, prefix caching and diff output, see [`stage-2.md`](stage-2.md)). Nothing below has been run yet unless a stage's write-up says so.
+Status as of **December 17, 2026**: Stages 0, 1, 2 and 6 done (Stage 2: speculative decoding, FP8 weights, batch caps, prefix caching and diff output, see [`stage-2.md`](stage-2.md); Stage 6: edit quality scored with tests, see [`stage-6.md`](stage-6.md)). Nothing below has been run yet unless a stage's write-up says so.
 
 ## The customer problem
 
