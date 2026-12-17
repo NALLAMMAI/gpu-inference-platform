@@ -1,0 +1,56 @@
+name: Find Edit History Tasks (Stage 6)
+
+# Stage 6 Part 2: find the fix-and-feature tasks in click's, more-itertools' and boltons'
+# history (benchmarks/edit_quality/find_history.py). The search reads git history on the
+# runner and runs no project code. The check runs the projects' own tests for each
+# candidate in the offline test container: they must pass at the commit and fail with the
+# function as it was before. Never runs model output. No cloud credentials, cluster or GPU.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - benchmarks/edit_quality/find_history.py
+      - .github/workflows/find-edit-history.yml
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Search each repository's history (reads git; runs no project code)
+        run: python3 benchmarks/edit_quality/find_history.py search --clones work/clones --out work/history
+      - name: Build the test container
+        run: docker build -t edit-quality-repos -f benchmarks/edit_quality/repos.Dockerfile benchmarks/edit_quality
+      - name: Check each candidate offline (no network, read-only, resource limits)
+        run: |
+          set -euo pipefail
+          chmod -R a+rwX work/history
+          # /tmp allows running programs, as in Check Edit Repositories (click's pager tests).
+          docker run --rm --network none --read-only --tmpfs /tmp:exec --memory 4g --cpus 2 \
+            --pids-limit 512 --user 65534:65534 \
+            -v "$PWD/work/history:/history" edit-quality-repos \
+            python /harness/find_history.py verify --out /history
+          {
+            echo "### Fix-and-feature tasks from history"
+            echo
+            cat work/history/history_summary.md
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive the result (no snapshots)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: edit-quality-history-${{ github.run_id }}-attempt${{ github.run_attempt }}
+          path: |
+            work/history/*.jsonl
+            work/history/*.json
+            work/history/*.md
+          if-no-files-found: warn
+          retention-days: 30

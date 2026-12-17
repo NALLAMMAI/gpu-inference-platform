@@ -261,3 +261,50 @@ def test_tidy_coverage_and_draw_are_repeatable():
     first, second = pick_tidy.draw(pool, per_edit=10), pick_tidy.draw(pool, per_edit=10)
     assert first == second and len(first) == 20
     assert len({t["function"] for t in first}) == 20  # a function is used only once
+
+
+def test_history_search_and_verify_find_a_fail_to_pass_commit(tmp_path, monkeypatch):
+    import subprocess
+
+    find_history = _load("find_history")
+    repos = find_history.repo_list
+    clone = tmp_path / "toy"
+    (clone / "pkg").mkdir(parents=True)
+    (clone / "tests").mkdir()
+
+    def commit(message, files):
+        for name, text in files.items():
+            (clone / name).write_text(text)
+        subprocess.run(["git", "-C", str(clone), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", message],
+            check=True,
+        )
+        return subprocess.run(
+            ["git", "-C", str(clone), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    add = "def add(a, b):\n    return a - b\n\n\ndef other():\n    return 1\n"
+    commit(
+        "Start", {"pkg/__init__.py": "", "pkg/m.py": add, "tests/test_m.py": "def test_one():\n    pass\n"}
+    )
+    test = "from pkg.m import add\n\n\ndef test_add():\n    assert add(1, 2) == 3\n"
+    fixed = commit(
+        "Fix add to return the sum (#12)\n\nSigned-off-by: t",
+        {
+            "pkg/m.py": add.replace("a - b", "a + b"),
+            "tests/test_m.py": test,
+        },
+    )
+    # Two functions changed: not a candidate.
+    head = commit("Change two functions", {"pkg/m.py": add.replace("a - b", "a + b").replace("1", "2")})
+    toy = repos.Repo("o", "toy", "1.0", head, "MIT", ".", "pkg", (*repos.PYTEST, "tests"))
+    monkeypatch.setitem(repos.REPOS, "toy", toy)
+
+    found, counts = find_history.search("toy", clone, tmp_path / "out")
+    assert [c["commit"] for c in found] == [fixed]
+    assert found[0]["function"] == "add" and found[0]["instruction"] == "Fix add to return the sum"
+    result = find_history.verify(found[0], tmp_path / "out" / "snapshots" / "toy" / fixed, 60)
+    assert result["status"] == "task"
+    assert result["fail_to_pass"] == ["tests.test_m::test_add"]
