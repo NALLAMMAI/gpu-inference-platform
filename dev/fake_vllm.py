@@ -14,6 +14,8 @@ min(max_tokens, FAKE_VLLM_MAX_TOKENS) times, with finish_reason "length". Timing
     FAKE_VLLM_TPOT_MS          delay per output token (default 5)
     FAKE_VLLM_MAX_TOKENS       cap on generated tokens (default 64)
     FAKE_VLLM_MODEL            model id to report (default Qwen/Qwen3-0.6B)
+    FAKE_VLLM_MAX_RUNNING      requests served at once; more than that wait (default 0, no limit)
+    FAKE_VLLM_STARTUP_S        seconds before the server accepts connections (default 0)
 
 Run it with:  make run-fake-vllm   (listens on 127.0.0.1:8001)
 """
@@ -23,6 +25,7 @@ import json
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -31,10 +34,41 @@ MODEL = os.environ.get("FAKE_VLLM_MODEL", "Qwen/Qwen3-0.6B")
 TTFT_S = float(os.environ.get("FAKE_VLLM_TTFT_MS", "20")) / 1000
 TPOT_S = float(os.environ.get("FAKE_VLLM_TPOT_MS", "5")) / 1000
 MAX_TOKENS_CAP = int(os.environ.get("FAKE_VLLM_MAX_TOKENS", "64"))
+MAX_RUNNING = int(os.environ.get("FAKE_VLLM_MAX_RUNNING", "0"))
+STARTUP_S = float(os.environ.get("FAKE_VLLM_STARTUP_S", "0"))
 
-app = FastAPI(title="Fake vLLM (local development)")
 
-_state = {"running": 0, "prompt_tokens": 0, "generation_tokens": 0, "requests": 0}
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # uvicorn opens its port only after this, so connections are refused meanwhile,
+    # as with real vLLM while it loads the model.
+    await asyncio.sleep(STARTUP_S)
+    yield
+
+
+app = FastAPI(title="Fake vLLM (local development)", lifespan=_lifespan)
+
+_slots = asyncio.Semaphore(MAX_RUNNING) if MAX_RUNNING else None
+_state = {"running": 0, "waiting": 0, "prompt_tokens": 0, "generation_tokens": 0, "requests": 0}
+
+
+@asynccontextmanager
+async def _slot():
+    """Hold one of the MAX_RUNNING slots, waiting in arrival order if all are taken."""
+    slots = _slots
+    if slots:
+        _state["waiting"] += 1
+        try:
+            await slots.acquire()
+        finally:
+            _state["waiting"] -= 1
+    _state["running"] += 1
+    try:
+        yield
+    finally:
+        _state["running"] -= 1
+        if slots:
+            slots.release()
 
 
 @app.get("/health")
@@ -96,11 +130,8 @@ async def chat_completions(request: Request):
             media_type="text/event-stream",
         )
 
-    _state["running"] += 1
-    try:
+    async with _slot():
         await asyncio.sleep(TTFT_S + TPOT_S * n_out)
-    finally:
-        _state["running"] -= 1
     _state["generation_tokens"] += n_out
     return {
         "id": req_id,
@@ -129,8 +160,7 @@ async def _stream(req_id: str, created: int, n_in: int, n_out: int, stream_optio
         }
         return f"data: {json.dumps(payload)}\n\n"
 
-    _state["running"] += 1
-    try:
+    async with _slot():
         await asyncio.sleep(TTFT_S)
         yield chunk({"role": "assistant", "content": ""})
         for i in range(n_out):
@@ -151,8 +181,6 @@ async def _stream(req_id: str, created: int, n_in: int, n_out: int, stream_optio
             }
             yield f"data: {json.dumps(payload)}\n\n"
         yield "data: [DONE]\n\n"
-    finally:
-        _state["running"] -= 1
 
 
 @app.get("/metrics")
@@ -162,7 +190,7 @@ async def metrics():
         "# TYPE vllm:num_requests_running gauge",
         f"vllm:num_requests_running{{{label}}} {_state['running']}",
         "# TYPE vllm:num_requests_waiting gauge",
-        f"vllm:num_requests_waiting{{{label}}} 0",
+        f"vllm:num_requests_waiting{{{label}}} {_state['waiting']}",
         "# TYPE vllm:kv_cache_usage_perc gauge",
         f"vllm:kv_cache_usage_perc{{{label}}} {min(0.05 * _state['running'], 1.0)}",
         "# TYPE vllm:prompt_tokens_total counter",
