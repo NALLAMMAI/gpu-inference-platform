@@ -30,15 +30,15 @@ Each stage follows the same loop: push the system until something breaks or gets
 | 2 | Speed up each edit and fit more users: prompt-lookup speculative decoding, FP8 weights, prefix caching, scheduler limits, diff output instead of whole files | How much lower can time per token and total edit time go on one L4, how much more load fits within the SLO, and at what quality cost? | 1 × L4 |
 | 3 | Try a 14B model; it does not fit in BF16. On one L4: FP8 weights, FP8 weights plus FP8 KV cache, and 4-bit. Later, BF16 with tensor parallelism across two L4s on one node | Can one L4 serve a 14B model within the SLO, how many requests fit when the KV cache is small, and does the larger model edit better? | 1 × L4; 2 × L4 for tensor parallelism (needs GPU quota of 2) |
 | 4 | Replace request-by-request API calls with an offline batch job (Kubernetes Job, queue, resumable, spot nodes) | How much cheaper is batch per file, and how does it survive preemption? | 1 × L4 |
-| 5 | Two vLLM replicas with KEDA autoscaling, behind an existing LLM-aware router instead of the FastAPI gateway | Cold-start time, routing, and what scaling costs | 2 × L4 (needs GPU quota of 2) |
+| 5 | Two vLLM replicas with KEDA autoscaling, behind an existing LLM-aware router instead of the FastAPI gateway | Cold-start time, routing, and what scaling costs | 2 × L4 |
 | 6 | Score edits with tests on CanItEdit and EditEval, then on real repositories | How good are the edits, measured by tests rather than by eye? | 1 × L4 |
 | 7 | Improve quality step by step: prompt, then more context, then a LoRA fine-tune on InstructCoder, then compare with a hosted batch API | When is fine-tuning worth it compared with prompting? | 1 × A100 (spot) |
 | 8 | Decision memo: cost per 1,000 files on L4, A100 and a hosted API, plus a demo | What should the customer actually do? | none |
 
-**Order.** Stage numbers are names, not the order of work. The one-GPU stages come first: 2, 6, 4, 7, then 3 on one L4. The two-GPU work (Stage 3's tensor parallelism, then Stage 5) follows once the project has a GPU quota of 2.
+**Order.** Stage numbers are names, not the order of work. Stages 2 and 6 came first. **Stage 5 is next** (plan: [`stage-5.md`](stage-5.md)), then Stage 3 with its tensor-parallel part, then 4 and 7.
 
 - **Stage 6 comes early** because Stages 2 and 3 leave edit quality unmeasured: does FP8, 4-bit or a larger model edit better? Its tests answer that.
-- **Stage 4 (batch) comes before Stage 5 (replicas)** because the customer's job is an overnight batch. Throughput and cost per file matter more than per-request latency, and a batch job calls vLLM directly, without a gateway.
+- **Stage 5 (replicas) comes before Stage 4 (batch)** because one L4's limit is now known (10 req/s within the SLO), so the next question is how to serve more. A batch job can later use the same scaling to add GPUs for the night and remove them after.
 - **Stage 3 runs just before its tensor-parallel part,** so all the 14B results are compared together and scored with Stage 6's tests.
 
 ## Related
