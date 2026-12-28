@@ -49,7 +49,7 @@ make tf-check     # terraform fmt -check + validate, no backend (needs terraform
 
 `helm` and `terraform` may not be installed on the developer's Mac. `make check` says when it skips them. Report that instead of claiming they passed.
 
-**Fake vLLM.** `dev/fake_vllm.py` imitates the vLLM endpoints this repo uses (`/health`, `/v1/models`, `/v1/chat/completions` with and without `"stream": true`, and `/metrics` with `vllm:*` gauges). It has configurable time-to-first-token and per-token delays (`FAKE_VLLM_TTFT_MS`, `FAKE_VLLM_TPOT_MS`). Use it to develop the gateway without a GPU:
+**Fake vLLM.** `dev/fake_vllm.py` imitates the vLLM endpoints this repo uses (`/health`, `/v1/models`, `/v1/chat/completions` with and without `"stream": true`, and `/metrics` with `vllm:*` gauges). It has configurable time-to-first-token and per-token delays (`FAKE_VLLM_TTFT_MS`, `FAKE_VLLM_TPOT_MS`), and for scaling tests a limit on requests served at once (`FAKE_VLLM_MAX_RUNNING`; the rest wait) and a start-up delay (`FAKE_VLLM_STARTUP_S`). `dev/Dockerfile` packs it into a container image. Tests: `tests/dev/`. Use it to develop the gateway without a GPU:
 
 ```bash
 make run-fake-vllm   # terminal 1: fake vLLM on 127.0.0.1:8001
