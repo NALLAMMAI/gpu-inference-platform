@@ -1,0 +1,92 @@
+# Stage 5: scale vLLM with load, and route requests between replicas
+
+Status: **planned** (December 28, 2026). Nothing here has been built or run yet.
+
+## Problem
+
+One L4 serves 10 code-edit requests per second within the SLO with k3 + fp8, and tops out at about 11.3 ([Stage 2](stage-2.md)). Beyond that, requests queue and the first token takes seconds. More load needs more GPUs, but only while the load lasts: an idle GPU node costs as much as a busy one.
+
+That raises three questions:
+
+1. **Scaling:** can the platform add a GPU node and a vLLM replica when load rises, and remove them when it falls, without breaking the SLO or losing requests?
+2. **Cold start:** a new replica took about 12 minutes to serve on GKE ([Stage 0](stage-0.md)), not counting the time to create a node. What happens to users meanwhile, and how much shorter can it get?
+3. **Routing:** with several replicas, does it matter which one gets a request?
+
+## Design
+
+```text
+load test -> router (CPU node) -> vLLM replica 1 (GPU node 1)
+                               -> vLLM replica 2 (GPU node 2, only under load)
+
+Prometheus reads vLLM's metrics -> KEDA adds or removes replicas
+                                -> Karpenter adds or removes GPU nodes for them
+```
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Cluster | Amazon EKS, `g6.xlarge` GPU nodes (1 × L4 each) | Same GPU as the earlier stages, one replica per node. The GKE setup stays as it is |
+| GPU nodes | [Karpenter](https://github.com/aws/karpenter-provider-aws), 0 to 2 nodes | Creates a node when a vLLM pod has nowhere to run, and removes it when empty |
+| Replicas | [KEDA](https://github.com/kedacore/keda) 2.21.2, 1 to 2 replicas | Can scale on a Prometheus query |
+| Router | [vLLM production-stack](https://github.com/vllm-project/production-stack) router 0.1.14, instead of the FastAPI gateway | Finds ready vLLM pods through the Kubernetes API, and has several routing methods to compare |
+| Model | Qwen2.5-Coder-7B-Instruct with k3 + fp8 | The best Stage 2 setting |
+
+**What to scale on: requests in flight per replica** (`vllm:num_requests_running` plus `vllm:num_requests_waiting`). Queue length and KV cache use don't work as early signals here: up to its limit, one L4 had no queue and plenty of free memory. Stage 2 measured, for k3 + fp8:
+
+| Rate (req/s) | Mean in flight | SLO |
+| ---: | ---: | --- |
+| 7.5 | 35 | pass |
+| 10 | 73 | pass |
+| 11 | 118 | fail |
+
+The first target is **35 per replica**: scale up at about 7.5 req/s, before the limit of 10. Part 3 tests whether that's early enough.
+
+**Always at least one replica.** With none, there's no vLLM metric to scale on, and the first user would wait for a whole cold start.
+
+## Part 1: scaling and routing with a fake vLLM
+
+A local Kubernetes cluster (`kind`) with [`dev/fake_vllm.py`](../dev/fake_vllm.py) in place of vLLM, scaling from 1 to 8 replicas. It needs no GPU. The fake server gets two new settings: a limit on requests at once, so load causes a queue, and a start-up delay.
+
+It passes when:
+
+- replicas go up under load and back to 1 afterwards, without going up and down repeatedly,
+- a new replica gets requests only once it's ready,
+- no request fails when a replica is removed. An edit can take over a minute under load, so the pod must finish its requests before it stops,
+- the router sends requests with the same prefix to the same replica.
+
+This checks the configuration only. It says nothing about real speed.
+
+## Part 2: EKS
+
+Terraform for the cluster in its own folder and state, and GitHub Actions workflows to start, deploy and destroy it, with typed confirmations as on GKE. Settings that only fit GKE, such as the GPU node label, become chart values. The load test moves to its own pod on a CPU node; today it runs inside the vLLM pod, which doesn't work with two of them.
+
+First check: one replica on `g6.xlarge`, sent requests directly, at 7.5 and 10 req/s. The GPU is the same as on GKE but the machine isn't, so the earlier numbers need confirming before anything is compared with them.
+
+## Part 3: measurements
+
+| Test | Setup | Measures |
+| --- | --- | --- |
+| A. Router cost | 1 replica, direct and through the router | Added time to first token |
+| B. Two replicas | 2 fixed replicas, rate raised until the SLO breaks | Whether two L4s serve twice the load of one (20 req/s) |
+| C. Routing | 2 fixed replicas, several edits per file: round-robin against prefix-aware | Prefix cache hit rate, time to first token, balance between replicas |
+| D. Slow rise | 1 to 2 replicas, from 5 to 15 req/s over 50 minutes | Whether the second replica is ready before the SLO breaks |
+| E. Sudden rise | 1 to 2 replicas, from 5 to 15 req/s at once | How long the SLO is broken, and how many requests fail |
+| F. Scale down | Load drops back to 5 req/s | Failed requests, and time until the node is gone |
+
+D and E record when each step happens: load rises, KEDA reacts, the node is ready, the image is pulled, the weights are loaded, the first request is served.
+
+**What to expect:** D rises by 0.2 req/s each minute, so it takes about 12 minutes to go from the scaling target (7.5) to the limit (10), about as long as the GKE cold start. It should be close. E should fail: 15 req/s is more than one L4 can serve, so the queue grows until the second replica is ready.
+
+**Then shorten the cold start,** starting with the slowest step measured, one change at a time, and repeat D and E. Candidates: a faster image pull, and keeping the weights somewhere closer than Hugging Face.
+
+### Two things to get right for routing
+
+Found by reading the router's code (0.1.14), not yet tested:
+
+- **The shared system prompt would send everything to one replica.** Prefix-aware routing compares prompts in blocks of 128 characters, and by default one matching block is enough. Our system prompt is 157 characters, so every request matches the first replica, and a new one would get no traffic. `--prefix-min-match-length 256` makes a match need more than the system prompt.
+- **The code must come before the instruction.** Requests now start with the instruction, so two different edits to the same file share only the system prompt. Test C puts the file first, for both routing methods.
+
+## Not in this stage
+
+- **More than two replicas on real GPUs.** The setup is the same with a higher maximum. Part 1 tests the scaling logic up to 8.
+- **Tensor parallelism** (one model across several GPUs). It comes after this stage, with the 14B model.
+- **Scaling to zero replicas,** which needs something in front that holds requests during a cold start.
