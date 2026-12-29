@@ -53,3 +53,27 @@ extraArgs: []
 # Deploy vLLM workflow sets it to the experiment file's name, for example
 # spec-ngram-k3; without an experiment file it stays baseline.
 settingsName: baseline
+
+# Extra environment variables for the vLLM container (list of name/value).
+extraEnv: []
+
+# Seconds a pod keeps serving after Kubernetes decides to remove it, so requests
+# in progress can finish while the router stops sending new ones. 0 is off: the
+# pod is told to stop at once. An edit can take over a minute under load.
+drainSeconds: 0
+
+# Autoscaling with KEDA (Stage 5). Off: replicaCount pods, as before.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 2
+  # Target requests in flight (running + waiting) per replica. k3 + fp8 has
+  # about 35 at 7.5 req/s and reaches its limit, 10 req/s, at about 73.
+  inFlightPerReplica: 35
+  # How often KEDA asks Prometheus for the number above.
+  pollingSeconds: 15
+  # Load must stay low this long before a replica is removed, then at most
+  # this many go per minute.
+  scaleDownAfterSeconds: 300
+  scaleDownPodsPerMinute: 1
+  prometheusUrl: http://monitoring-kube-prometheus-prometheus.monitoring.svc:9090

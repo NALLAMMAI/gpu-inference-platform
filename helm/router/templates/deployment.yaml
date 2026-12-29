@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      nodeSelector:
+        cloud.google.com/gke-nodepool: cpu-pool
+      containers:
+        - name: router
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          args:
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "8080"
+            - --service-discovery
+            - k8s
+            - --k8s-service-discovery-type
+            - pod-ip
+            - --k8s-namespace
+            - {{ .Release.Namespace | quote }}
+            - --k8s-port
+            - "8000"
+            - --k8s-label-selector
+            - {{ .Values.vllmSelector | quote }}
+            - --routing-logic
+            - {{ .Values.routingLogic | quote }}
+            - --session-key
+            - {{ .Values.sessionHeader | quote }}
+            - --prefix-min-match-length
+            - {{ .Values.prefixMinMatchLength | quote }}
+            - --max-instance-failover-reroute-attempts
+            - {{ .Values.retries | quote }}
+          ports:
+            - containerPort: 8080
+              name: http
+          resources:
+{{ toYaml .Values.resources | indent 12 }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10

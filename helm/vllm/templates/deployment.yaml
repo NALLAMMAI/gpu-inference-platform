@@ -3,7 +3,9 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-vllm
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
+  {{- end }}
   progressDeadlineSeconds: {{ .Values.progressDeadlineSeconds }}
   strategy:
     type: Recreate
@@ -27,6 +29,9 @@ spec:
           operator: Equal
           value: present
           effect: NoSchedule
+      {{- with .Values.drainSeconds }}
+      terminationGracePeriodSeconds: {{ add . 30 }}
+      {{- end }}
       containers:
         - name: vllm
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -53,8 +58,17 @@ spec:
           env:
             - name: LD_LIBRARY_PATH
               value: "/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/lib"
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           ports:
             - containerPort: 8000
+          {{- with .Values.drainSeconds }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ . }}
+          {{- end }}
           resources:
 {{ toYaml .Values.resources | indent 12 }}
           startupProbe:

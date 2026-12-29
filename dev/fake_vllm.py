@@ -17,12 +17,19 @@ min(max_tokens, FAKE_VLLM_MAX_TOKENS) times, with finish_reason "length". Timing
     FAKE_VLLM_MAX_RUNNING      requests served at once; more than that wait (default 0, no limit)
     FAKE_VLLM_STARTUP_S        seconds before the server accepts connections (default 0)
 
+Each reply names the machine or pod that served it in "system_fingerprint", so a routing test
+can see where requests went.
+
 Run it with:  make run-fake-vllm   (listens on 127.0.0.1:8001)
+or, as in the container, with vLLM's arguments: python fake_vllm.py --model NAME --port 8000
+(arguments it doesn't know are ignored, so the vLLM Helm chart can run it unchanged).
 """
 
+import argparse
 import asyncio
 import json
 import os
+import socket
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -34,6 +41,7 @@ MODEL = os.environ.get("FAKE_VLLM_MODEL", "Qwen/Qwen3-0.6B")
 TTFT_S = float(os.environ.get("FAKE_VLLM_TTFT_MS", "20")) / 1000
 TPOT_S = float(os.environ.get("FAKE_VLLM_TPOT_MS", "5")) / 1000
 MAX_TOKENS_CAP = int(os.environ.get("FAKE_VLLM_MAX_TOKENS", "64"))
+SERVED_BY = socket.gethostname()
 MAX_RUNNING = int(os.environ.get("FAKE_VLLM_MAX_RUNNING", "0"))
 STARTUP_S = float(os.environ.get("FAKE_VLLM_STARTUP_S", "0"))
 
@@ -138,6 +146,7 @@ async def chat_completions(request: Request):
         "object": "chat.completion",
         "created": created,
         "model": MODEL,
+        "system_fingerprint": SERVED_BY,
         "choices": [
             {
                 "index": 0,
@@ -156,6 +165,7 @@ async def _stream(req_id: str, created: int, n_in: int, n_out: int, stream_optio
             "object": "chat.completion.chunk",
             "created": created,
             "model": MODEL,
+            "system_fingerprint": SERVED_BY,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
         }
         return f"data: {json.dumps(payload)}\n\n"
@@ -176,6 +186,7 @@ async def _stream(req_id: str, created: int, n_in: int, n_out: int, stream_optio
                 "object": "chat.completion.chunk",
                 "created": created,
                 "model": MODEL,
+                "system_fingerprint": SERVED_BY,
                 "choices": [],
                 "usage": usage,
             }
@@ -199,3 +210,15 @@ async def metrics():
         f"vllm:generation_tokens_total{{{label}}} {_state['generation_tokens']}",
     ]
     return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    args, _ignored = parser.parse_known_args()
+    MODEL = args.model
+    uvicorn.run(app, host=args.host, port=args.port, access_log=False)
