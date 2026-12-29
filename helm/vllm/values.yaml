@@ -1,4 +1,14 @@
 replicaCount: 1
+# The next three are for GKE; helm/vllm/eks.yaml has the EKS versions.
+# Label of the GPU nodes.
+nodeSelector:
+  cloud.google.com/gke-accelerator: nvidia-l4
+# GKE mounts the NVIDIA driver libraries here for GPU containers; vLLM needs the path to
+# find libcuda.so.1 at startup. Empty leaves the image's own setting.
+ldLibraryPath: /usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/lib
+# How a deploy replaces pods. With one GPU, the old pod must stop before the new one starts.
+strategy:
+  type: Recreate
 image:
   repository: vllm/vllm-openai
   tag: v0.11.0

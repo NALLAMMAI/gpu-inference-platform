@@ -45,6 +45,11 @@ jobs:
         run: helm lint helm/vllm -f dev/kind/vllm-values.yaml && helm template learning helm/vllm -f dev/kind/vllm-values.yaml > /dev/null
       - run: helm lint helm/router
       - run: helm template learning-router helm/router > /dev/null
+      - name: Render vLLM and the router with the EKS settings
+        run: |
+          helm lint helm/vllm -f helm/vllm/eks.yaml
+          helm template learning helm/vllm -f helm/vllm/eks.yaml -f helm/vllm/experiments/spec-ngram-k3-fp8.yaml --set autoscaling.enabled=true > /dev/null
+          helm lint helm/router -f helm/router/eks.yaml
   python:
     runs-on: ubuntu-latest
     steps:

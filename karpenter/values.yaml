@@ -1,0 +1,16 @@
+# Karpenter's own Helm chart (oci://public.ecr.aws/karpenter/karpenter, 1.16.0), installed
+# in kube-system, where terraform/eks gives it AWS permissions.
+# Pass --set settings.interruptionQueue with the Terraform output karpenter_queue_name.
+settings:
+  clusterName: gpu-inference-eks
+# The default is two copies, each on its own node, and there's only one CPU node.
+replicas: 1
+nodeSelector:
+  node-pool: cpu-pool
+controller:
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

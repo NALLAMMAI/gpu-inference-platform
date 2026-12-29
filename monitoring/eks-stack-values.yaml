@@ -1,0 +1,14 @@
+# What differs on EKS (Stage 5). Use after stack-values.yaml:
+#   -f monitoring/stack-values.yaml -f monitoring/eks-stack-values.yaml
+# null removes the GKE node label. Nothing replaces it: GPU nodes have a taint that keeps
+# these pods off, so they run on the CPU node. (Setting only the GKE label to null inside
+# nodeSelector doesn't work with these charts: it leaves an empty label no node has.)
+prometheusOperator:
+  nodeSelector: null
+
+prometheus:
+  prometheusSpec:
+    nodeSelector: null
+
+grafana:
+  nodeSelector: null

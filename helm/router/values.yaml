@@ -2,6 +2,9 @@
 image:
   repository: llm-router
   tag: 0.1.14
+# Label of the CPU nodes on GKE; helm/router/eks.yaml has the EKS one.
+nodeSelector:
+  cloud.google.com/gke-nodepool: cpu-pool
 service:
   port: 8080
 # Labels of the vLLM pods to send requests to (release "learning" of helm/vllm).

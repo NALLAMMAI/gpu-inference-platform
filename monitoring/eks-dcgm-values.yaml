@@ -1,0 +1,22 @@
+# What differs on EKS (Stage 5). Use after dcgm-values.yaml. Not tried on a node yet.
+# null removes the GKE node label (see eks-stack-values.yaml); affinity picks the GPU nodes.
+nodeSelector: null
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: node-pool
+              operator: In
+              values: ["gpu-l4-pool"]
+
+# NVIDIA's container runtime on the node provides the driver libraries, so the GKE driver
+# folder and library path are left out. These lists replace the ones in dcgm-values.yaml.
+extraEnv:
+  - name: DCGM_EXPORTER_COLLECTORS
+    value: /etc/dcgm-exporter/custom-metrics/default-counters.csv
+extraHostVolumes: []
+extraVolumeMounts:
+  - name: exporter-metrics-volume
+    mountPath: /etc/dcgm-exporter/custom-metrics
+    readOnly: true

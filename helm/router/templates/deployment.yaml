@@ -14,7 +14,7 @@ spec:
     spec:
       serviceAccountName: {{ .Release.Name }}
       nodeSelector:
-        cloud.google.com/gke-nodepool: cpu-pool
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
       containers:
         - name: router
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
