@@ -1,0 +1,62 @@
+# Lets Karpenter (1.16.0) create GPU nodes on EKS: one g6.xlarge (1 x L4) when a vLLM pod
+# has nowhere to run, two at most. The names come from terraform/eks/variables.tf.
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: gpu-l4
+spec:
+  # Amazon Linux 2023. Karpenter picks the NVIDIA version of the image for GPU machines.
+  amiSelectorTerms:
+    - alias: al2023@v20261216
+  role: gpu-inference-eks-gpu-node
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: gpu-inference-eks
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: gpu-inference-eks
+  associatePublicIPAddress: true
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 100Gi
+        volumeType: gp3
+        encrypted: true
+        deleteOnTermination: true
+  tags:
+    project: gpu-inference-platform
+---
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: gpu-l4-pool
+spec:
+  template:
+    metadata:
+      labels:
+        node-pool: gpu-l4-pool
+    spec:
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: gpu-l4
+      requirements:
+        - key: node.kubernetes.io/instance-type
+          operator: In
+          values: ["g6.xlarge"]
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["on-demand"]
+      # Keeps everything except vLLM off the GPU nodes, as on GKE.
+      taints:
+        - key: nvidia.com/gpu
+          value: present
+          effect: NoSchedule
+      expireAfter: Never
+  # The most this pool can cost: two nodes.
+  limits:
+    nvidia.com/gpu: 2
+  disruption:
+    # Remove a node only when no vLLM pod is left on it. Never move a running one.
+    consolidationPolicy: WhenEmpty
+    consolidateAfter: 2m

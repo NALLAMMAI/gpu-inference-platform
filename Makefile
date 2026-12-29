@@ -41,6 +41,10 @@ tf-check: ## terraform fmt and validate without a backend (needs terraform)
 	terraform -chdir=terraform fmt -check
 	terraform -chdir=terraform init -backend=false -input=false > /dev/null
 	terraform -chdir=terraform validate
+	terraform -chdir=terraform/eks fmt -check -recursive
+	terraform -chdir=terraform/eks init -backend=false -lockfile=readonly -input=false > /dev/null
+	terraform -chdir=terraform/eks validate
+	terraform -chdir=terraform/eks test
 
 check: lint test ## Everything that needs only Python (lint + test)
 	@command -v helm > /dev/null && $(MAKE) helm-check || echo "helm not installed: skipped helm-check"
