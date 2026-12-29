@@ -54,6 +54,8 @@ module "eks" {
       max_size       = 1
       desired_size   = 1
       labels         = { node-pool = "cpu-pool" }
+      # GitHub's role (github-access.yaml) may only manage roles named after the cluster.
+      iam_role_name = "${local.name}-cpu-node"
     }
   }
 
@@ -69,6 +71,8 @@ module "karpenter" {
   version = "21.31.0"
 
   cluster_name                  = module.eks.cluster_name
+  iam_role_name                 = "${local.name}-karpenter"
+  iam_policy_name               = "${local.name}-karpenter"
   node_iam_role_name            = local.node_role_name
   node_iam_role_use_name_prefix = false
 }

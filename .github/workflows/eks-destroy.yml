@@ -1,0 +1,85 @@
+name: Destroy EKS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type DESTROY_EKS to permanently delete the EKS cluster and all its nodes'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-eks-state
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    if: ${{ inputs.confirmation == 'DESTROY_EKS' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          # Plain terraform, so $(terraform output -raw ...) returns only the value.
+          terraform_wrapper: false
+
+      - name: Initialize remote state
+        working-directory: terraform/eks
+        run: |
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=${{ vars.AWS_STATE_BUCKET }}" -backend-config="region=us-east-2"
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Remove the GPU nodes Karpenter created
+        run: .github/scripts/delete-karpenter-nodes.sh gpu-inference-eks
+
+      - name: Destroy everything Terraform created
+        working-directory: terraform/eks
+        run: |
+          terraform plan -destroy -input=false -lock-timeout=5m -out=eks-destroy
+          terraform apply -input=false -lock-timeout=5m -auto-approve eks-destroy
+
+      - name: Confirm Terraform state is empty
+        working-directory: terraform/eks
+        run: |
+          if [ -n "$(terraform state list)" ]; then
+            terraform state list
+            echo "::error::Terraform still tracks resources after destroy."
+            exit 1
+          fi
+          echo "Terraform state is empty."
+
+      # Runs even after a failure, because a forgotten GPU node is the costliest leftover.
+      - name: Check that no machine is still running
+        if: always()
+        run: |
+          LEFT=$(aws ec2 describe-instances --output text \
+            --filters "Name=tag-key,Values=kubernetes.io/cluster/gpu-inference-eks" \
+              "Name=instance-state-name,Values=pending,running,stopping,stopped" \
+            --query 'Reservations[].Instances[].[InstanceId,InstanceType,State.Name]')
+          if [ -n "$LEFT" ]; then
+            echo "$LEFT"
+            echo "::error::These machines still exist and may still bill."
+            exit 1
+          fi
+          echo "No machines left."
