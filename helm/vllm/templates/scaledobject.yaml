@@ -1,0 +1,35 @@
+{{- if .Values.autoscaling.enabled }}
+{{- $service := printf "%s-vllm" .Release.Name }}
+# KEDA adds and removes vLLM pods to keep requests in flight per pod near the target.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $service }}
+spec:
+  scaleTargetRef:
+    name: {{ $service }}
+  minReplicaCount: {{ .Values.autoscaling.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.maxReplicas }}
+  pollingInterval: {{ .Values.autoscaling.pollingSeconds }}
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: {{ .Values.autoscaling.scaleDownAfterSeconds }}
+          policies:
+            - type: Pods
+              value: {{ .Values.autoscaling.scaleDownPodsPerMinute }}
+              periodSeconds: 60
+  triggers:
+    - type: prometheus
+      metricType: AverageValue
+      metadata:
+        serverAddress: {{ .Values.autoscaling.prometheusUrl | quote }}
+        # Total over all pods; dividing by the target gives the number of pods wanted.
+        query: >-
+          sum(vllm:num_requests_running{namespace="{{ .Release.Namespace }}",service="{{ $service }}"})
+          + sum(vllm:num_requests_waiting{namespace="{{ .Release.Namespace }}",service="{{ $service }}"})
+        threshold: {{ .Values.autoscaling.inFlightPerReplica | quote }}
+        # No data means Prometheus or its scrape is broken, not zero load: keep the replicas.
+        ignoreNullValues: "false"
+{{- end }}

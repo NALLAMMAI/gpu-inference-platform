@@ -51,9 +51,23 @@ It passes when:
 - replicas go up under load and back to 1 afterwards, without going up and down repeatedly,
 - a new replica gets requests only once it's ready,
 - no request fails when a replica is removed. An edit can take over a minute under load, so the pod must finish its requests before it stops,
-- the router sends requests with the same prefix to the same replica.
+- the router sends edits of the same file to the same replica.
 
 This checks the configuration only. It says nothing about real speed.
+
+**Result (28–29 December 2026, one run per routing method): passes with session routing, not with prefix-aware routing.** Load went from 3 to 40 req/s for 150 seconds, then back to 3, over 200 files.
+
+| | Prefix-aware | Session |
+| --- | ---: | ---: |
+| Failed requests | 1,150 of 7,000 | 0 of 6,662 |
+| Replicas that served requests | 7 of 8; one served 5,842 of 5,850 | 8 of 8, 458 to 2,392 each |
+| Back to 1 replica | not within the test | yes |
+
+- **Prefix-aware routing doesn't use new replicas for files it has already seen.** It keeps sending a file to the replica that served it first, however busy that one is. All 200 files had reached the first replica before the others were ready.
+- **Session routing does.** The client sends a file ID in the `x-session-id` header, and the router picks the replica from it. When replicas are added or removed, only some files move. With 4 fixed replicas, all edits of each of 200 files went to one replica, 172 to 212 requests each. It ignores load too, so one very busy file can still overload its replica.
+- **The queue from before the scale-up stays on the first replica.** About 1,550 requests were in flight when all 8 were ready, about 60 seconds after the load rose. A real cold start is much longer, so test E matters.
+
+To run it: `make kind-up`, then `make kind-forward` and `make kind-scale-test`.
 
 ## Part 2: EKS
 
@@ -67,7 +81,7 @@ First check: one replica on `g6.xlarge`, sent requests directly, at 7.5 and 10 r
 | --- | --- | --- |
 | A. Router cost | 1 replica, direct and through the router | Added time to first token |
 | B. Two replicas | 2 fixed replicas, rate raised until the SLO breaks | Whether two L4s serve twice the load of one (20 req/s) |
-| C. Routing | 2 fixed replicas, several edits per file: round-robin against prefix-aware | Prefix cache hit rate, time to first token, balance between replicas |
+| C. Routing | 2 fixed replicas, several edits per file: round-robin against session | Prefix cache hit rate, time to first token, balance between replicas |
 | D. Slow rise | 1 to 2 replicas, from 5 to 15 req/s over 50 minutes | Whether the second replica is ready before the SLO breaks |
 | E. Sudden rise | 1 to 2 replicas, from 5 to 15 req/s at once | How long the SLO is broken, and how many requests fail |
 | F. Scale down | Load drops back to 5 req/s | Failed requests, and time until the node is gone |
@@ -80,9 +94,9 @@ D and E record when each step happens: load rises, KEDA reacts, the node is read
 
 ### Two things to get right for routing
 
-Found by reading the router's code (0.1.14), not yet tested:
+Found by reading the router's code (0.1.14):
 
-- **The shared system prompt would send everything to one replica.** Prefix-aware routing compares prompts in blocks of 128 characters, and by default one matching block is enough. Our system prompt is 157 characters, so every request matches the first replica, and a new one would get no traffic. `--prefix-min-match-length 256` makes a match need more than the system prompt.
+- **With prefix-aware routing, the shared system prompt sends everything to one replica.** Part 1 confirmed it, and uses session routing instead. Prefix-aware routing compares prompts in blocks of 128 characters, and by default one matching block is enough. Our system prompt is 157 characters, so every request matches the first replica, and a new one would get no traffic. `--prefix-min-match-length 256` makes a match need more than the system prompt.
 - **The code must come before the instruction.** Requests now start with the instruction, so two different edits to the same file share only the system prompt. Test C puts the file first, for both routing methods.
 
 ## Not in this stage

@@ -1,0 +1,30 @@
+# Built from router/Dockerfile; not published to a registry yet.
+image:
+  repository: llm-router
+  tag: 0.1.14
+service:
+  port: 8080
+# Labels of the vLLM pods to send requests to (release "learning" of helm/vllm).
+vllmSelector: app=learning-vllm
+# How the router picks a pod:
+#   session      requests with the same sessionHeader value go to the same pod. When pods
+#                are added or removed, only a share of the values move. Requests without
+#                the header go to the pod getting the fewest requests per second.
+#   prefixaware  requests that start the same go to the same pod. A prompt seen before a
+#                scale-up stays on its old pod, so new pods only get new prompts.
+#   roundrobin   each pod in turn.
+routingLogic: session
+# session only: the client sets it to one value per file being edited.
+sessionHeader: x-session-id
+# prefixaware only: characters that must match, counted in blocks of 128. All our
+# requests share a 157-character system prompt, so the router's default (0) would
+# send every request to one pod.
+prefixMinMatchLength: 256
+# Times a request is sent to another pod when the first one can't be reached.
+retries: 1
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi

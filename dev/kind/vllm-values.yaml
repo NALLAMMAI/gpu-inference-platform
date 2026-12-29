@@ -1,0 +1,29 @@
+# helm/vllm with the fake vLLM instead of the real one, scaling from 1 to 8.
+# An edit takes about 7 s, as on one L4 near its limit (k3 + fp8, 10 req/s, 73 in flight).
+image:
+  repository: fake-vllm
+extraEnv:
+  - name: FAKE_VLLM_TTFT_MS
+    value: "200"
+  - name: FAKE_VLLM_TPOT_MS
+    value: "200"
+  - name: FAKE_VLLM_MAX_RUNNING
+    value: "80"
+  # Real vLLM took about 12 minutes to start; this only has to be slow enough to see.
+  - name: FAKE_VLLM_STARTUP_S
+    value: "20"
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+    nvidia.com/gpu: null
+settingsName: fake
+drainSeconds: 15
+autoscaling:
+  enabled: true
+  maxReplicas: 8
+  # Faster than on a real cluster, so one test takes minutes.
+  scaleDownAfterSeconds: 60
+  scaleDownPodsPerMinute: 4
