@@ -17,6 +17,19 @@ jobs:
       - run: terraform fmt -check
       - run: terraform init -backend=false
       - run: terraform validate
+  terraform-eks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform/eks
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform validate
+      - name: Plan with made-up AWS answers (no account needed)
+        run: terraform test
   helm:
     runs-on: ubuntu-latest
     steps:
