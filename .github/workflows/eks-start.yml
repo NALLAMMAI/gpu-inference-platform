@@ -1,0 +1,106 @@
+name: Start EKS Cluster (no GPU yet)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type START_EKS to create a billable EKS cluster with one CPU node'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-eks-state
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: ${{ inputs.confirmation == 'START_EKS' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          # Plain terraform, so $(terraform output -raw ...) returns only the value.
+          terraform_wrapper: false
+
+      - name: Initialize remote state
+        working-directory: terraform/eks
+        run: |
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=${{ vars.AWS_STATE_BUCKET }}" -backend-config="region=us-east-2"
+
+      - name: Create the cluster and its CPU node
+        working-directory: terraform/eks
+        run: |
+          terraform plan -input=false -lock-timeout=5m -out=eks-plan
+          terraform apply -input=false -lock-timeout=5m -auto-approve eks-plan
+          echo "QUEUE=$(terraform output -raw karpenter_queue_name)" >> "$GITHUB_ENV"
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name gpu-inference-eks
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Install Karpenter and its GPU node settings
+        run: |
+          helm upgrade --install karpenter oci://public.ecr.aws/karpenter/karpenter --version 1.16.0 \
+            -n kube-system -f karpenter/values.yaml --set-string settings.interruptionQueue="$QUEUE" \
+            --wait --timeout 5m
+          kubectl apply -f karpenter/gpu-nodes.yaml
+          # Ready means Karpenter found the node image, subnets, security group and role.
+          kubectl wait --for=condition=Ready ec2nodeclass/gpu-l4 nodepool/gpu-l4-pool --timeout=3m
+
+      - name: Install the NVIDIA device plugin
+        run: |
+          helm upgrade --install nvidia-device-plugin nvidia-device-plugin --version 0.20.2 \
+            --repo https://nvidia.github.io/k8s-device-plugin \
+            -n kube-system -f karpenter/nvidia-device-plugin-values.yaml --wait --timeout 3m
+
+      - name: Install monitoring
+        run: |
+          helm upgrade --install monitoring kube-prometheus-stack --version 94.3.0 \
+            --repo https://prometheus-community.github.io/helm-charts \
+            -n monitoring --create-namespace \
+            -f monitoring/stack-values.yaml -f monitoring/eks-stack-values.yaml --wait --timeout 12m
+          kubectl apply -f monitoring/vllm-servicemonitor.yaml
+          helm upgrade --install dcgm-exporter dcgm-exporter --version 4.8.4 \
+            --repo https://nvidia.github.io/dcgm-exporter/helm-charts \
+            -n monitoring -f monitoring/dcgm-values.yaml -f monitoring/eks-dcgm-values.yaml \
+            --set-file customMetrics=monitoring/dcgm-basic.csv --wait --timeout 5m
+
+      - name: Install KEDA
+        run: |
+          helm upgrade --install keda keda --version 2.21.2 --repo https://kedacore.github.io/charts \
+            -n keda --create-namespace --set nodeSelector.node-pool=cpu-pool --wait --timeout 5m
+
+      - name: Show the cluster
+        run: |
+          kubectl get nodes -o wide
+          kubectl get pods -A
+          echo "### EKS is up with one CPU node and no GPU. It bills until Destroy EKS runs." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Diagnostics if something failed
+        if: failure()
+        run: |
+          kubectl get nodes,nodepools,nodeclaims -o wide || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true

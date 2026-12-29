@@ -3,3 +3,6 @@
 nodeSelector:
   cloud.google.com/gke-nodepool: null
   node-pool: cpu-pool
+# Published by .github/workflows/publish-router-image.yml.
+image:
+  repository: ghcr.io/nallammai/llm-router

@@ -1,0 +1,131 @@
+# One-time AWS setup for Stage 5, uploaded by hand in the CloudFormation console (region
+# us-east-2). It creates what the EKS workflows need before Terraform can run:
+#   - a private S3 bucket for Terraform's state
+#   - a role GitHub Actions signs in to with a short-lived token, so no AWS key is stored
+# Steps: terraform/eks/README.md
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Terraform state bucket and GitHub Actions sign-in for gpu-inference-platform
+
+Parameters:
+  GitHubSubject:
+    Type: String
+    # Only workflows on this repository's main branch. The numbers are GitHub's IDs for the
+    # owner and the repository, so a new repository with the same name can't sign in. From:
+    #   gh api repos/OWNER/REPO/actions/oidc/customization/sub
+    Default: repo:NALLAMMAI@26197861/gpu-inference-platform@1442512475:ref:refs/heads/main
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    # Deleting this stack keeps the bucket: the state is the only record of what exists.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 90 }
+
+  GitHubProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      # Not named gpu-inference-eks*, so the statements below don't let it edit itself.
+      RoleName: gpu-inference-github-actions
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHubProvider }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Ref GitHubSubject
+      Policies:
+        - PolicyName: terraform-eks
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: State
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: [!GetAtt StateBucket.Arn, !Sub "${StateBucket.Arn}/*"]
+              - Sid: ClusterAndNetworkInThisRegionOnly
+                Effect: Allow
+                Action: ["ec2:*", "eks:*", "sqs:*", "events:*", "ssm:GetParameter"]
+                Resource: "*"
+                Condition: { StringEquals: { "aws:RequestedRegion": !Ref "AWS::Region" } }
+              - Sid: ReadIam
+                Effect: Allow
+                Action: ["iam:Get*", "iam:List*"]
+                Resource: "*"
+              - Sid: ClusterRoles
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:UpdateRole
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:CreatePolicy
+                  - iam:DeletePolicy
+                  - iam:CreatePolicyVersion
+                  - iam:DeletePolicyVersion
+                  - iam:TagPolicy
+                  - iam:UntagPolicy
+                Resource:
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/gpu-inference-eks*"
+                  - !Sub "arn:aws:iam::${AWS::AccountId}:policy/gpu-inference-eks*"
+              - Sid: GiveClusterRolesToAws
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/gpu-inference-eks*"
+                Condition:
+                  StringEquals:
+                    "iam:PassedToService": [eks.amazonaws.com, ec2.amazonaws.com, pods.eks.amazonaws.com]
+              # Karpenter makes an instance profile for its nodes; a destroy may have to remove it.
+              - Sid: InstanceProfiles
+                Effect: Allow
+                Action: [iam:RemoveRoleFromInstanceProfile, iam:DeleteInstanceProfile]
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:instance-profile/*"
+              # Roles that AWS services create for themselves the first time an account uses them.
+              - Sid: ServiceRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "iam:AWSServiceName":
+                      - eks.amazonaws.com
+                      - eks-nodegroup.amazonaws.com
+                      - autoscaling.amazonaws.com
+
+Outputs:
+  StateBucketName:
+    Description: Goes in the repository variable AWS_STATE_BUCKET
+    Value: !Ref StateBucket
+  RoleArn:
+    Description: Goes in the repository secret AWS_ROLE_ARN
+    Value: !GetAtt GitHubRole.Arn

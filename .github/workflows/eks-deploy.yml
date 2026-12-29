@@ -1,0 +1,110 @@
+name: Deploy vLLM and Router (EKS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type DEPLOY_EKS to deploy vLLM, which makes Karpenter create billable L4 nodes'
+        required: true
+        type: string
+      replicas:
+        description: 'vLLM replicas, one L4 node each. auto = KEDA scales between 1 and 2'
+        required: true
+        default: '1'
+        type: choice
+        options: ['1', '2', auto]
+      values_file:
+        description: 'vLLM settings from helm/vllm/experiments/'
+        required: true
+        default: helm/vllm/experiments/spec-ngram-k3-fp8.yaml
+        type: string
+      routing:
+        description: 'How the router picks a replica'
+        required: true
+        default: session
+        type: choice
+        options: [session, roundrobin]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-eks-state
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirmation == 'DEPLOY_EKS' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name gpu-inference-eks
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Check the settings file
+        env:
+          VALUES_FILE: ${{ inputs.values_file }}
+        run: |
+          # Only files in helm/vllm/experiments/ are allowed, so the input can't
+          # point Helm at anything else.
+          if ! [[ "$VALUES_FILE" =~ ^helm/vllm/experiments/[a-z0-9-]+\.yaml$ ]] || [ ! -f "$VALUES_FILE" ]; then
+            echo "::error::values_file must be an existing file in helm/vllm/experiments/."
+            exit 1
+          fi
+
+      - name: Deploy vLLM (waits for a GPU node, the image and the weights)
+        env:
+          VALUES_FILE: ${{ inputs.values_file }}
+          REPLICAS: ${{ inputs.replicas }}
+        run: |
+          if [ "$REPLICAS" = auto ]; then
+            SCALING=(--set autoscaling.enabled=true)
+          else
+            SCALING=(--set replicaCount="$REPLICAS")
+          fi
+          helm upgrade --install learning helm/vllm -f helm/vllm/eks.yaml -f "$VALUES_FILE" \
+            "${SCALING[@]}" --set-string settingsName="$(basename "$VALUES_FILE" .yaml)" \
+            --wait --timeout 40m
+
+      - name: Deploy the router
+        env:
+          ROUTING: ${{ inputs.routing }}
+        run: |
+          helm upgrade --install learning-router helm/router -f helm/router/eks.yaml \
+            --set-string routingLogic="$ROUTING" --wait --timeout 5m
+
+      - name: Send one request through the router
+        run: |
+          kubectl port-forward service/learning-router 8080:8080 > /dev/null &
+          curl -sf --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/health > /dev/null
+          VLLM_BASE_URL=http://127.0.0.1:8080 python3 tests/smoke_test.py
+
+      - name: Show nodes, pods and how long each start-up step took
+        run: |
+          kubectl get nodes -L node.kubernetes.io/instance-type,topology.kubernetes.io/zone
+          kubectl get nodeclaims,deployments,scaledobjects,pods -o wide
+          kubectl get events --sort-by=.lastTimestamp
+
+      - name: Diagnostics if something failed
+        if: failure()
+        run: |
+          kubectl get nodes,nodepools,nodeclaims -o wide || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true

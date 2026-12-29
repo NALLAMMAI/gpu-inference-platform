@@ -1,0 +1,40 @@
+name: Publish Router Image
+
+# Builds router/Dockerfile and pushes it to GitHub's image registry, for EKS to download.
+# Run it once, and again after changing router/. It uses no AWS resources.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type PUBLISH_ROUTER_IMAGE to publish the router image'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ inputs.confirmation == 'PUBLISH_ROUTER_IMAGE' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/nallammai/llm-router:0.1.14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          docker build -t "$IMAGE" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" router
+          docker run --rm "$IMAGE" --help > /dev/null
+
+      - name: Push
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
