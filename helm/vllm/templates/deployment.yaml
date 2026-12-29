@@ -8,7 +8,7 @@ spec:
   {{- end }}
   progressDeadlineSeconds: {{ .Values.progressDeadlineSeconds }}
   strategy:
-    type: Recreate
+    {{- toYaml .Values.strategy | nindent 4 }}
   selector:
     matchLabels:
       app: {{ .Release.Name }}-vllm
@@ -23,7 +23,7 @@ spec:
         vllm-settings: {{ .Values.settingsName | quote }}
     spec:
       nodeSelector:
-        cloud.google.com/gke-accelerator: nvidia-l4
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
       tolerations:
         - key: nvidia.com/gpu
           operator: Equal
@@ -53,14 +53,16 @@ spec:
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
-          # GKE mounts NVIDIA driver libraries here for GPU containers.
-          # Allow vLLM to locate libcuda.so.1 at startup.
+          {{- if or .Values.ldLibraryPath .Values.extraEnv }}
           env:
+            {{- with .Values.ldLibraryPath }}
             - name: LD_LIBRARY_PATH
-              value: "/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/lib"
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+          {{- end }}
           ports:
             - containerPort: 8000
           {{- with .Values.drainSeconds }}

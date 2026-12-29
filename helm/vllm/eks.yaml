@@ -1,0 +1,17 @@
+# Settings for the EKS cluster (Stage 5), used together with an experiment file:
+#   helm template learning helm/vllm -f helm/vllm/eks.yaml -f helm/vllm/experiments/spec-ngram-k3-fp8.yaml
+# Labels come from karpenter/gpu-nodes.yaml. null removes the GKE label.
+nodeSelector:
+  cloud.google.com/gke-accelerator: null
+  node-pool: gpu-l4-pool
+# NVIDIA's container runtime on the node puts the driver libraries where vLLM finds them.
+ldLibraryPath: ""
+# Two GPUs at most, so there's no spare one for an extra pod: replace one pod at a time,
+# and the other keeps serving. With a single replica this still means downtime.
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 0
+    maxUnavailable: 1
+# An edit can take over a minute under load.
+drainSeconds: 120

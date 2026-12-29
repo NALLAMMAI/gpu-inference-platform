@@ -1,0 +1,12 @@
+# NVIDIA device plugin (chart nvidia-device-plugin 0.20.2 from
+# https://nvidia.github.io/k8s-device-plugin). It tells Kubernetes how many GPUs a node has,
+# so a pod can ask for nvidia.com/gpu. GKE has its own; the EKS node image doesn't.
+nodeSelector:
+  node-pool: gpu-l4-pool
+# The default looks for labels from a tool that finds GPUs, which we don't run.
+affinity: null
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Equal
+    value: present
+    effect: NoSchedule

@@ -1,0 +1,5 @@
+# Settings for the EKS cluster (Stage 5). The label comes from terraform/eks/main.tf;
+# null removes the GKE label.
+nodeSelector:
+  cloud.google.com/gke-nodepool: null
+  node-pool: cpu-pool

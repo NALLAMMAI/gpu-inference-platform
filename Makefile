@@ -36,6 +36,9 @@ helm-check: ## Lint and render the Helm charts (needs helm)
 	helm template learning helm/vllm -f dev/kind/vllm-values.yaml > /dev/null
 	helm lint helm/router
 	helm template learning-router helm/router > /dev/null
+	helm lint helm/vllm -f helm/vllm/eks.yaml
+	helm template learning helm/vllm -f helm/vllm/eks.yaml -f helm/vllm/experiments/spec-ngram-k3-fp8.yaml --set autoscaling.enabled=true > /dev/null
+	helm lint helm/router -f helm/router/eks.yaml
 
 tf-check: ## terraform fmt and validate without a backend (needs terraform)
 	terraform -chdir=terraform fmt -check
