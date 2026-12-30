@@ -15,10 +15,6 @@ spec:
   securityGroupSelectorTerms:
     - tags:
         karpenter.sh/discovery: gpu-inference-eks
-  # The GPU that Start EKS found and held (.github/scripts/reserve-eks-gpu.sh), if any.
-  capacityReservationSelectorTerms:
-    - tags:
-        karpenter.sh/discovery: gpu-inference-eks
   associatePublicIPAddress: true
   blockDeviceMappings:
     - deviceName: /dev/xvda
@@ -50,8 +46,7 @@ spec:
           values: ["g6.xlarge"]
         - key: karpenter.sh/capacity-type
           operator: In
-          # The held GPU first, then any free one.
-          values: ["reserved", "on-demand"]
+          values: ["on-demand"]
       # Keeps everything except vLLM off the GPU nodes, as on GKE.
       taints:
         - key: nvidia.com/gpu
@@ -65,8 +60,3 @@ spec:
     # Remove a node only when no vLLM pod is left on it. Never move a running one.
     consolidationPolicy: WhenEmpty
     consolidateAfter: 2m
-    budgets:
-      - nodes: 10% # Karpenter's default
-      # When the hold ends, Karpenter would replace the node, even in the middle of a test.
-      - nodes: "0"
-        reasons: ["Drifted"]
