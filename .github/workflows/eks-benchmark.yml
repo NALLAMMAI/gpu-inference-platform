@@ -1,0 +1,197 @@
+name: Run Benchmark (EKS)
+
+# Runs benchmarks/instructcoder/load_test.py from its own pod on the CPU node, against vLLM
+# directly, through the router, or both with the same requests. Needs Start EKS and Deploy
+# vLLM and Router first. Creates no node.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type RUN_EKS_BENCHMARK to load-test the running vLLM on EKS'
+        required: true
+        type: string
+      rate:
+        description: 'Comma-separated arrival rates in requests/s'
+        required: true
+        default: '7.5,10'
+        type: string
+      duration_s:
+        description: 'Seconds per rate'
+        required: true
+        default: '600'
+        type: string
+      targets:
+        description: 'vllm = directly, router = through the router'
+        required: true
+        default: vllm
+        type: choice
+        options: [vllm, router, 'vllm,router']
+      cooldown:
+        description: 'Seconds to wait between rates and between targets'
+        required: true
+        default: '120'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-eks-state
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    if: ${{ inputs.confirmation == 'RUN_EKS_BENCHMARK' }}
+    runs-on: ubuntu-latest
+    # The AWS sign-in lasts 2 hours. "Check inputs" refuses anything that needs more.
+    timeout-minutes: 118
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RUN_ID: ic-eks-${{ github.run_id }}
+      RESULTS: benchmarks/instructcoder/results/ic-eks-${{ github.run_id }}
+      RATE: ${{ inputs.rate }}
+      DURATION_S: ${{ inputs.duration_s }}
+      TARGETS: ${{ inputs.targets }}
+      COOLDOWN: ${{ inputs.cooldown }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check inputs
+        run: |
+          [[ "$RATE" =~ ^[0-9]+(\.[0-9]+)?(,[0-9]+(\.[0-9]+)?)*$ ]] || { echo "::error::bad rate: $RATE"; exit 1; }
+          [[ "$DURATION_S" =~ ^[1-9][0-9]*$ ]] || { echo "::error::bad duration_s: $DURATION_S"; exit 1; }
+          [[ "$COOLDOWN" =~ ^[0-9]+$ ]] || { echo "::error::bad cooldown: $COOLDOWN"; exit 1; }
+          rates=$(tr ',' '\n' <<< "$RATE" | wc -l)
+          targets=$(tr ',' '\n' <<< "$TARGETS" | wc -l)
+          minutes=$(( rates * targets * (DURATION_S + COOLDOWN) / 60 ))
+          echo "About $minutes minutes of load and waiting"
+          if [ "$minutes" -gt 95 ]; then
+            echo "::error::That needs about $minutes minutes; the limit is 95. Use fewer rates per run."
+            exit 1
+          fi
+
+      - name: Sign in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name gpu-inference-eks
+
+      - name: Check that vLLM and the router are ready
+        run: |
+          kubectl rollout status deployment/learning-vllm --timeout=45s
+          kubectl rollout status deployment/learning-router --timeout=45s
+
+      - name: Record what vLLM is running with
+        run: |
+          mkdir -p "$RESULTS"
+          kubectl get pods -l app=learning-vllm --field-selector=status.phase=Running -o json > /tmp/pods.json
+          kubectl get node "$(jq -r '.items[0].spec.nodeName' /tmp/pods.json)" -o json > /tmp/node.json
+          # Same fields as the GKE benchmark, plus the number of replicas and the zone.
+          jq -n --slurpfile pods /tmp/pods.json --slurpfile node /tmp/node.json '
+            $pods[0].items[0] as $pod
+            | ($pod.spec.containers[] | select(.name == "vllm")) as $c
+            | $node[0].metadata.labels as $l
+            | {
+                name: ($pod.metadata.annotations["vllm-settings"] // "unknown"),
+                image: $c.image,
+                image_id: ([$pod.status.containerStatuses[] | select(.name == "vllm") | .imageID][0]),
+                args: $c.args,
+                replicas: ($pods[0].items | length),
+                pod: $pod.metadata.name,
+                pod_started_at: $pod.status.startTime,
+                node: $node[0].metadata.name,
+                machine_type: $l["node.kubernetes.io/instance-type"],
+                accelerator: $l["karpenter.k8s.aws/instance-gpu-name"],
+                zone: $l["topology.kubernetes.io/zone"]
+              }' | tee "$RESULTS/vllm-settings.json"
+
+      - name: Start the load pod on the CPU node
+        run: |
+          kubectl delete pod instructcoder-load --ignore-not-found
+          kubectl apply -f benchmarks/instructcoder/load-pod.yaml
+          kubectl wait --for=condition=Ready pod/instructcoder-load --timeout=3m
+          kubectl get pods -o wide
+
+      - name: Run the load test
+        run: |
+          settings=$(jq -r .name "$RESULTS/vllm-settings.json")
+          status=0
+          first=true
+          for target in ${TARGETS//,/ }; do
+            if [ "$first" = false ]; then sleep "$COOLDOWN"; fi
+            first=false
+            case "$target" in
+              vllm) url=http://learning-vllm:8000 ;;
+              router) url=http://learning-router:8080 ;;
+            esac
+            echo "=== $target: $url ==="
+            # The same seed for both targets, so both get the same requests at the same times.
+            .github/scripts/run-eks-load-test.sh "$RESULTS/$target" \
+              --url "$url" --target "$target" --run-id "$RUN_ID" --settings "$settings" \
+              --rate "$RATE" --duration-s "$DURATION_S" --cooldown "$COOLDOWN" --save-outputs || status=1
+          done
+          exit "$status"
+
+      - name: Set up Python
+        if: ${{ !cancelled() }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate the results
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet httpx==0.28.1
+          # Read-only, to compare the client's numbers with vLLM's own.
+          kubectl -n monitoring port-forward svc/monitoring-kube-prometheus-prometheus 9090:9090 > /dev/null 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:9090/-/ready > /dev/null && break; sleep 1; done
+          status=0
+          python3 benchmarks/instructcoder/validate.py "$RESULTS" \
+            --prometheus http://127.0.0.1:9090 --out "$RESULTS/validation.md" \
+            --save-prometheus "$RESULTS/validation-prometheus.json" \
+            --save-scores "$RESULTS/validation-scores.csv" || status=$?
+          cat "$RESULTS/validation.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+
+      - name: Upload the full results (with the generated text)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eks-benchmark-${{ github.run_id }}
+          path: ${{ env.RESULTS }}/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Make a copy for the repository, without the generated text
+        if: ${{ !cancelled() }}
+        run: python3 benchmarks/instructcoder/strip_outputs.py "$RESULTS" "for-repo/$RUN_ID"
+
+      - name: Upload the repository copy
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: eks-benchmark-${{ github.run_id }}-for-repo
+          path: for-repo/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Diagnostics if something failed
+        if: failure()
+        run: |
+          kubectl get nodes,pods -o wide || true
+          kubectl describe pod instructcoder-load | tail -30 || true
+          kubectl logs instructcoder-load --tail=20 || true
+
+      - name: Remove the load pod
+        if: always()
+        run: kubectl delete pod instructcoder-load --ignore-not-found || true

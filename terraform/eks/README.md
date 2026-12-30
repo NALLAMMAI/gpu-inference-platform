@@ -23,6 +23,7 @@ All of them run from `main`.
 | EKS Plan | none | Shows what Start would create. Creates nothing |
 | Start EKS Cluster | `START_EKS` | Cluster, one CPU node, Karpenter, monitoring, KEDA. No GPU |
 | Deploy vLLM and Router | `DEPLOY_EKS` | vLLM with 1, 2 or automatic replicas, and the router. Karpenter creates one L4 node per replica |
+| Run Benchmark (EKS) | `RUN_EKS_BENCHMARK` | Load-tests the running vLLM from a pod on the CPU node, directly, through the router, or both. Creates no node |
 | Destroy EKS | `DESTROY_EKS` | Removes the GPU nodes, then everything Terraform created, then checks that no machine is left |
 
 The cluster bills from Start until Destroy, even with no GPU.
