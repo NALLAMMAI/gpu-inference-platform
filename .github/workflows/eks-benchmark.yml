@@ -32,6 +32,11 @@ on:
         required: true
         default: '120'
         type: string
+      stop_after_breaks:
+        description: 'Stop once this many rates break the SLO (p95 TTFT 1 s, p95 per token 100 ms). 0 = run every rate'
+        required: true
+        default: '0'
+        type: string
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
       DURATION_S: ${{ inputs.duration_s }}
       TARGETS: ${{ inputs.targets }}
       COOLDOWN: ${{ inputs.cooldown }}
+      STOP_AFTER_BREAKS: ${{ inputs.stop_after_breaks }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -65,6 +71,7 @@ jobs:
           [[ "$RATE" =~ ^[0-9]+(\.[0-9]+)?(,[0-9]+(\.[0-9]+)?)*$ ]] || { echo "::error::bad rate: $RATE"; exit 1; }
           [[ "$DURATION_S" =~ ^[1-9][0-9]*$ ]] || { echo "::error::bad duration_s: $DURATION_S"; exit 1; }
           [[ "$COOLDOWN" =~ ^[0-9]+$ ]] || { echo "::error::bad cooldown: $COOLDOWN"; exit 1; }
+          [[ "$STOP_AFTER_BREAKS" =~ ^[0-9]+$ ]] || { echo "::error::bad stop_after_breaks: $STOP_AFTER_BREAKS"; exit 1; }
           rates=$(tr ',' '\n' <<< "$RATE" | wc -l)
           targets=$(tr ',' '\n' <<< "$TARGETS" | wc -l)
           minutes=$(( rates * targets * (DURATION_S + COOLDOWN) / 60 ))
@@ -138,7 +145,8 @@ jobs:
             # The same seed for both targets, so both get the same requests at the same times.
             .github/scripts/run-eks-load-test.sh "$RESULTS/$target" \
               --url "$url" --target "$target" --run-id "$RUN_ID" --settings "$settings" \
-              --rate "$RATE" --duration-s "$DURATION_S" --cooldown "$COOLDOWN" --save-outputs || status=1
+              --rate "$RATE" --duration-s "$DURATION_S" --cooldown "$COOLDOWN" \
+              --stop-after-breaks "$STOP_AFTER_BREAKS" --save-outputs || status=1
           done
           exit "$status"
 
