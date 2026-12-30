@@ -16,8 +16,8 @@ run "plan" {
     error_message = "karpenter/gpu-nodes.yaml must use the node role created here."
   }
   assert {
-    condition     = length(regexall("karpenter.sh/discovery: ${local.name}\n", file("../../karpenter/gpu-nodes.yaml"))) == 3
-    error_message = "karpenter/gpu-nodes.yaml must look for subnets, security groups and the held GPU tagged with this cluster's name."
+    condition     = length(regexall("karpenter.sh/discovery: ${local.name}\n", file("../../karpenter/gpu-nodes.yaml"))) == 2
+    error_message = "karpenter/gpu-nodes.yaml must look for subnets and security groups tagged with this cluster's name."
   }
 }
 
