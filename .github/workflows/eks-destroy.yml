@@ -53,6 +53,18 @@ jobs:
       - name: Remove the GPU nodes Karpenter created
         run: .github/scripts/delete-karpenter-nodes.sh gpu-inference-eks
 
+      # A held GPU bills even with no node in it.
+      - name: Release the GPU that Start EKS held
+        if: always()
+        run: |
+          IDS=$(aws ec2 describe-capacity-reservations --output text \
+            --filters "Name=tag:karpenter.sh/discovery,Values=gpu-inference-eks" "Name=state,Values=active,pending" \
+            --query 'CapacityReservations[].CapacityReservationId')
+          for id in $IDS; do
+            aws ec2 cancel-capacity-reservation --capacity-reservation-id "$id" > /dev/null
+            echo "Released $id."
+          done
+
       - name: Destroy everything Terraform created
         working-directory: terraform/eks
         run: |
