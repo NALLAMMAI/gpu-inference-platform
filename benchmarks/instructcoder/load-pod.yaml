@@ -1,0 +1,51 @@
+# The load generator's own pod, on the CPU node, for the EKS cluster (Stage 5). On GKE the
+# load test runs inside the vLLM pod, which doesn't work once there are two of them.
+# eks-benchmark.yml creates it and deletes it afterwards.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: instructcoder-load
+  namespace: default
+spec:
+  restartPolicy: Never
+  # Stops by itself after 3 hours if nobody deletes it.
+  activeDeadlineSeconds: 10800
+  terminationGracePeriodSeconds: 5
+  automountServiceAccountToken: false
+  nodeSelector:
+    node-pool: cpu-pool
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    fsGroup: 65534
+  containers:
+    - name: load
+      image: python:3.12.13-slim
+      command: ["sh", "-c"]
+      args:
+        - pip install --no-cache-dir --target /work/lib httpx==0.28.1 && touch /work/ready && exec sleep 10800
+      env:
+        - name: HOME
+          value: /work
+        - name: PYTHONPATH
+          value: /work/lib
+        - name: PYTHONUNBUFFERED
+          value: "1"
+      readinessProbe:
+        exec:
+          command: ["test", "-f", "/work/ready"]
+        periodSeconds: 2
+      # A whole CPU is reserved so a slow client doesn't look like a slow server.
+      resources:
+        requests:
+          cpu: "1"
+          memory: 512Mi
+        limits:
+          memory: 2Gi
+      volumeMounts:
+        - name: work
+          mountPath: /work
+  volumes:
+    - name: work
+      emptyDir: {}
