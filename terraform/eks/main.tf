@@ -75,4 +75,7 @@ module "karpenter" {
   iam_policy_name               = "${local.name}-karpenter"
   node_iam_role_name            = local.node_role_name
   node_iam_role_use_name_prefix = false
+  # Karpenter's permissions are longer than AWS allows for a separate policy (6,144
+  # characters). Written directly on the role, they can be up to 10,240.
+  enable_inline_policy = true
 }
