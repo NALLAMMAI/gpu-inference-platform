@@ -14,7 +14,7 @@ on:
         type: choice
         options: ['1', '2', auto]
       values_file:
-        description: 'vLLM settings from helm/vllm/experiments/'
+        description: 'vLLM settings from helm/vllm/experiments/, or baseline for 16-bit weights with nothing added'
         required: true
         default: helm/vllm/experiments/spec-ngram-k3-fp8.yaml
         type: string
@@ -64,8 +64,10 @@ jobs:
         run: |
           # Only files in helm/vllm/experiments/ are allowed, so the input can't
           # point Helm at anything else.
+          # baseline uses the chart's own settings, with no file.
+          if [ "$VALUES_FILE" = baseline ]; then exit 0; fi
           if ! [[ "$VALUES_FILE" =~ ^helm/vllm/experiments/[a-z0-9-]+\.yaml$ ]] || [ ! -f "$VALUES_FILE" ]; then
-            echo "::error::values_file must be an existing file in helm/vllm/experiments/."
+            echo "::error::values_file must be baseline or an existing file in helm/vllm/experiments/."
             exit 1
           fi
 
@@ -79,7 +81,9 @@ jobs:
           else
             SCALING=(--set replicaCount="$REPLICAS")
           fi
-          helm upgrade --install learning helm/vllm -f helm/vllm/eks.yaml -f "$VALUES_FILE" \
+          SETTINGS=(-f helm/vllm/eks.yaml)
+          if [ "$VALUES_FILE" != baseline ]; then SETTINGS+=(-f "$VALUES_FILE"); fi
+          helm upgrade --install learning helm/vllm "${SETTINGS[@]}" \
             "${SCALING[@]}" --set-string settingsName="$(basename "$VALUES_FILE" .yaml)" \
             --wait --timeout 40m
 
