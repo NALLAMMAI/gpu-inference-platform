@@ -1,4 +1,4 @@
-name: Start EKS Cluster (no GPU yet)
+name: Start EKS Cluster
 
 on:
   workflow_dispatch:
@@ -7,6 +7,12 @@ on:
         description: 'Type START_EKS to create a billable EKS cluster with one CPU node'
         required: true
         type: string
+      find_gpu_minutes:
+        description: 'First look for a free g6.xlarge this long and hold it (billable, about 2-3 h). 0 = do not look'
+        required: true
+        default: '180'
+        type: choice
+        options: ['0', '90', '180']
 
 permissions:
   contents: read
@@ -16,8 +22,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Holds a GPU before anything else is created, so a search that finds none costs nothing.
+  find-gpu:
+    if: ${{ inputs.confirmation == 'START_EKS' && inputs.find_gpu_minutes != '0' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Look for a free GPU (first 90 minutes)
+        id: round1
+        run: |
+          code=0
+          .github/scripts/reserve-eks-gpu.sh us-east-2a us-east-2b us-east-2c || code=$?
+          if [ "$code" = 0 ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+          # 2 means none was free; anything else is a real error.
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then exit "$code"; fi
+
+      - name: Sign in again, because a token lasts two hours
+        if: steps.round1.outputs.found != 'true' && inputs.find_gpu_minutes == '180'
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-2
+          role-duration-seconds: 7200
+          # This repository's logs are public.
+          mask-aws-account-id: true
+
+      - name: Look for a free GPU (second 90 minutes)
+        id: round2
+        if: steps.round1.outputs.found != 'true' && inputs.find_gpu_minutes == '180'
+        run: |
+          code=0
+          .github/scripts/reserve-eks-gpu.sh us-east-2a us-east-2b us-east-2c || code=$?
+          if [ "$code" = 0 ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+          # 2 means none was free; anything else is a real error.
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then exit "$code"; fi
+
+      - name: Stop if no GPU was found
+        if: steps.round1.outputs.found != 'true' && steps.round2.outputs.found != 'true'
+        run: |
+          echo "::error::No free g6.xlarge in us-east-2. No cluster was created."
+          exit 1
+
   start:
-    if: ${{ inputs.confirmation == 'START_EKS' }}
+    needs: find-gpu
+    # find-gpu is skipped when find_gpu_minutes is 0.
+    if: ${{ !cancelled() && inputs.confirmation == 'START_EKS' && (needs.find-gpu.result == 'success' || needs.find-gpu.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -96,7 +159,7 @@ jobs:
         run: |
           kubectl get nodes -o wide
           kubectl get pods -A
-          echo "### EKS is up with one CPU node and no GPU. It bills until Destroy EKS runs." >> "$GITHUB_STEP_SUMMARY"
+          echo "### EKS is up with one CPU node. It bills until Destroy EKS runs, and so does a GPU held by find-gpu." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Diagnostics if something failed
         if: failure()
