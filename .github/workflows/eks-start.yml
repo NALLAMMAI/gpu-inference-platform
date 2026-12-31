@@ -7,6 +7,12 @@ on:
         description: 'Type START_EKS to create a billable EKS cluster with one CPU node'
         required: true
         type: string
+      destroy_after_hours:
+        description: 'Destroy the cluster this many hours from now, whatever is on it'
+        required: true
+        default: '4'
+        type: choice
+        options: ['1', '2', '3', '4', '6', '8', '10']
 
 permissions:
   contents: read
@@ -22,9 +28,17 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: write # starts the timer
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      # Before anything is created, so a start that fails halfway is cleaned up too.
+      - name: Set the timer that destroys the cluster
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOURS: ${{ inputs.destroy_after_hours }}
+        run: gh workflow run eks-timer.yml --ref main -f confirmation=DESTROY_EKS_LATER -f hours="$HOURS"
 
       - name: Sign in to AWS with a short-lived token
         uses: aws-actions/configure-aws-credentials@v6

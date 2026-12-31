@@ -1,0 +1,94 @@
+name: Destroy EKS Later
+
+# Destroys the EKS cluster when its time is up, so it can't be forgotten. Start EKS runs
+# this. Run it by hand to change the time: the new timer replaces the old one.
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type DESTROY_EKS_LATER to destroy the EKS cluster after this many hours'
+        required: true
+        type: string
+      hours:
+        description: 'Hours from now. A deploy or benchmark that is running then finishes first'
+        required: true
+        default: '4'
+        type: choice
+        options: ['1', '2', '3', '4', '6', '8', '10']
+
+permissions:
+  contents: read
+
+# One timer at a time. A run with the wrong confirmation must not stop the real one.
+concurrency:
+  group: ${{ inputs.confirmation == 'DESTROY_EKS_LATER' && 'eks-timer' || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # A GitHub job lasts six hours at most, so the wait is split over two.
+  wait:
+    if: ${{ inputs.confirmation == 'DESTROY_EKS_LATER' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deadline: ${{ steps.start.outputs.deadline }}
+      since: ${{ steps.start.outputs.since }}
+      result: ${{ steps.wait.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set the deadline
+        id: start
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: |
+          now=$(date +%s)
+          deadline=$((now + HOURS * 3600))
+          echo "deadline=$deadline" >> "$GITHUB_OUTPUT"
+          echo "since=$(date -u -d "@$now" +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          echo "### EKS will be destroyed at $(date -u -d "@$deadline" '+%Y-%m-%d %H:%M') UTC" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait
+        id: wait
+        run: echo "result=$(.github/scripts/eks-timer.sh wait '${{ steps.start.outputs.deadline }}' '${{ steps.start.outputs.since }}')" >> "$GITHUB_OUTPUT"
+
+  wait-more:
+    needs: wait
+    if: ${{ needs.wait.outputs.result == 'more' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      result: ${{ steps.wait.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait
+        id: wait
+        run: echo "result=$(.github/scripts/eks-timer.sh wait '${{ needs.wait.outputs.deadline }}' '${{ needs.wait.outputs.since }}')" >> "$GITHUB_OUTPUT"
+
+  destroy:
+    needs: [wait, wait-more]
+    # Also when a wait broke: destroying early costs less than not at all. Not when the timer
+    # was cancelled, or someone has already destroyed the cluster.
+    if: >-
+      ${{ !cancelled() && inputs.confirmation == 'DESTROY_EKS_LATER'
+      && needs.wait.outputs.result != 'destroyed' && needs.wait-more.outputs.result != 'destroyed' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Destroy EKS
+        run: .github/scripts/eks-timer.sh destroy
