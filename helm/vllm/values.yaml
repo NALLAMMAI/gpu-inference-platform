@@ -64,6 +64,11 @@ extraArgs: []
 # spec-ngram-k3; without an experiment file it stays baseline.
 settingsName: baseline
 
+# Seconds vLLM keeps an idle connection open. It must be longer than its clients keep
+# theirs (the router: 15), or a request can be sent just as vLLM closes the connection
+# and fail. vLLM's own default is 5.
+keepAliveSeconds: 75
+
 # Extra environment variables for the vLLM container (list of name/value).
 extraEnv: []
 

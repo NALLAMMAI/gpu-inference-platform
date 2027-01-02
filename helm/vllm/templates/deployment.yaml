@@ -53,8 +53,9 @@ spec:
             {{- range .Values.extraArgs }}
             - {{ . | quote }}
             {{- end }}
-          {{- if or .Values.ldLibraryPath .Values.extraEnv }}
           env:
+            - name: VLLM_HTTP_TIMEOUT_KEEP_ALIVE
+              value: {{ .Values.keepAliveSeconds | quote }}
             {{- with .Values.ldLibraryPath }}
             - name: LD_LIBRARY_PATH
               value: {{ . | quote }}
@@ -62,7 +63,6 @@ spec:
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          {{- end }}
           ports:
             - containerPort: 8000
           {{- with .Values.drainSeconds }}

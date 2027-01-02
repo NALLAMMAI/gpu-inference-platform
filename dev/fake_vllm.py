@@ -17,6 +17,10 @@ min(max_tokens, FAKE_VLLM_MAX_TOKENS) times, with finish_reason "length". Timing
     FAKE_VLLM_MAX_RUNNING      requests served at once; more than that wait (default 0, no limit)
     FAKE_VLLM_STARTUP_S        seconds before the server accepts connections (default 0)
 
+and, as in real vLLM:
+
+    VLLM_HTTP_TIMEOUT_KEEP_ALIVE   seconds an idle connection stays open (default 5)
+
 Each reply names the machine or pod that served it in "system_fingerprint", so a routing test
 can see where requests went.
 
@@ -221,4 +225,10 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8000)
     args, _ignored = parser.parse_known_args()
     MODEL = args.model
-    uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        access_log=False,
+        timeout_keep_alive=int(os.environ.get("VLLM_HTTP_TIMEOUT_KEEP_ALIVE", "5")),
+    )
