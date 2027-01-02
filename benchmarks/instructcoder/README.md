@@ -133,6 +133,8 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 | 2 | baseline, search-replace | 3, 4 and 4.5 req/s, 10 min each | vllm | [`ic-l4-49880319958`](results/ic-l4-49880319958/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/a9kz8idynkpwExhjcaeqP6D1yPxicdb5) |
 | 5 | baseline, on EKS | 3–6 req/s, 10 min each | vllm | [`ic-eks-53140199888`](results/ic-eks-53140199888/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/dULXEReCJ0r5IcFHOb5wE0kwDCx5n0d3) |
 | 5 | k3 + fp8, on EKS | 3–12 req/s, 10 min each | vllm | [`ic-eks-53162715015`](results/ic-eks-53162715015/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/h2z389poTK6u7H7kETq8wENWWr55mWog) |
+| 5 | k3 + fp8, on EKS, router cost | 5, 7.5 and 10 req/s, 10 min each | vllm, router | [`ic-eks-53265398870`](results/ic-eks-53265398870/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/oyQZ0abG2m0yjK7uEEIzE76fwk6aNPxi) |
+| 5 | k3 + fp8, on EKS, 2 replicas | 16–24 req/s, 10 min each | router | [`ic-eks-53288286541`](results/ic-eks-53288286541/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/tQwFUGuUy9N3nyUqXwRX8ZJFEQ7ujBUs) |
 
 ## Findings
 
@@ -237,5 +239,22 @@ Write-up: [Stage 2](../../docs/stage-2.md).
 - **p95 TTFT stays under 320 ms at every rate within the SLO,** and no request failed.
 - **k3 accepts 73–74% of its guessed tokens,** as on GKE.
 - **About 98% of edits parse,** at every rate and for both settings.
+
+**Stage 5, router and two replicas (January 2, 2027):** k3 + fp8 on EKS, single trials. Steady-state p95 (ms):
+
+| Replicas | Rate (req/s) | TTFT, direct | TTFT, router | Time per token, direct | Time per token, router |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 161 | 168 | 33.9 | 34.8 |
+| 1 | 7.5 | 227 | 231 | 48.6 | 48.2 |
+| 1 | 10 | 332 | 335 | 80.2 | 80.2 |
+| 2 | 16 | | 193 | | 46.5 |
+| 2 | 18 | | 240 | | 61.2 |
+| 2 | 20 | | 297 | | 78.1 |
+| 2 | 22 | | 907 | | 174.4 |
+| 2 | 24 | | 23,490 | | 217.7 |
+
+- **The router adds about 4 ms to the first token,** and almost nothing to the time per token.
+- **Two replicas pass at 20 req/s, twice the limit of one,** and fail at 22.
+- **The one-replica run failed validation:** 3 of 13,500 requests through the router got an error. The likely cause is fixed, and the two-replica run had none in 60,000.
 
 Write-up: [Stage 5](../../docs/stage-5.md).
