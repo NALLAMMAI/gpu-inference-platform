@@ -85,7 +85,7 @@ jobs:
           if [ "$VALUES_FILE" != baseline ]; then SETTINGS+=(-f "$VALUES_FILE"); fi
           helm upgrade --install learning helm/vllm "${SETTINGS[@]}" \
             "${SCALING[@]}" --set-string settingsName="$(basename "$VALUES_FILE" .yaml)" \
-            --wait --timeout 40m
+            --wait --timeout 75m
 
       - name: Deploy the router
         env:

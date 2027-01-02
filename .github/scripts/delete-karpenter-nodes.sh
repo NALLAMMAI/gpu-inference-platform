@@ -3,7 +3,9 @@
 #
 # Terraform doesn't know about these nodes. If the cluster goes first, nothing is left to
 # remove them and they keep billing. So: ask Karpenter to remove them, then check EC2 and
-# terminate any that remain. Safe to run again, or when the cluster is already gone.
+# terminate any that remain. Last, delete the network cards (ENIs) those nodes left behind,
+# which would stop Terraform from deleting the network.
+# Safe to run again, or when the cluster is already gone.
 # Usage: delete-karpenter-nodes.sh CLUSTER_NAME
 set -euo pipefail
 CLUSTER="${1:?cluster name}"
@@ -32,11 +34,25 @@ IDS=$(aws ec2 describe-instances --output text \
   --query 'Reservations[].Instances[].InstanceId')
 if [ -z "$IDS" ]; then
   echo "No Karpenter nodes left."
-  exit 0
+else
+  echo "Terminating nodes Karpenter left behind: $IDS"
+  # shellcheck disable=SC2086 # one argument per ID
+  aws ec2 terminate-instances --instance-ids $IDS > /dev/null
+  # shellcheck disable=SC2086
+  aws ec2 wait instance-terminated --instance-ids $IDS
+  echo "Terminated."
 fi
-echo "Terminating nodes Karpenter left behind: $IDS"
-# shellcheck disable=SC2086 # one argument per ID
-aws ec2 terminate-instances --instance-ids $IDS > /dev/null
-# shellcheck disable=SC2086
-aws ec2 wait instance-terminated --instance-ids $IDS
-echo "Terminated."
+
+# EKS's network add-on gives nodes extra cards and doesn't always delete them in time.
+# "available" means attached to nothing. They cost nothing, so a failure here only warns.
+CARDS=$(aws ec2 describe-network-interfaces --output text \
+  --filters "Name=tag:cluster.k8s.amazonaws.com/name,Values=$CLUSTER" \
+    "Name=tag:eks:eni:owner,Values=amazon-vpc-cni" \
+    "Name=status,Values=available" \
+  --query 'NetworkInterfaces[].NetworkInterfaceId') ||
+  echo "::warning::Could not look for leftover network cards."
+for CARD in $CARDS; do
+  echo "Deleting leftover network card $CARD"
+  aws ec2 delete-network-interface --network-interface-id "$CARD" ||
+    echo "::warning::Could not delete network card $CARD."
+done

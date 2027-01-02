@@ -13,5 +13,8 @@ strategy:
   rollingUpdate:
     maxSurge: 0
     maxUnavailable: 1
+# An hour: AWS may take a while to find a free GPU, and a new node then needs about 15
+# minutes to download the image and load the model.
+progressDeadlineSeconds: 3600
 # An edit can take over a minute under load.
 drainSeconds: 120
