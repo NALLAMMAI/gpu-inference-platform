@@ -35,7 +35,7 @@ Each stage follows the same loop: push the system until something breaks or gets
 | 7 | Improve quality step by step: prompt, then more context, then a LoRA fine-tune on InstructCoder, then compare with a hosted batch API | When is fine-tuning worth it compared with prompting? | 1 × A100 (spot) |
 | 8 | Decision memo: cost per 1,000 files on L4, A100 and a hosted API, plus a demo | What should the customer actually do? | none |
 
-**Order.** Stage numbers are names, not the order of work. Stages 2 and 6 came first. **Stage 5 is next** (plan: [`stage-5.md`](stage-5.md)), then Stage 3 with its tensor-parallel part, then 4 and 7.
+**Order.** Stage numbers are names, not the order of work. Stages 2 and 6 came first. **Stage 5 is in progress** ([`stage-5.md`](stage-5.md)), then Stage 3 with its tensor-parallel part, then 4 and 7.
 
 - **Stage 6 comes early** because Stages 2 and 3 leave edit quality unmeasured: does FP8, 4-bit or a larger model edit better? Its tests answer that.
 - **Stage 5 (replicas) comes before Stage 4 (batch)** because one L4's limit is now known (10 req/s within the SLO), so the next question is how to serve more. A batch job can later use the same scaling to add GPUs for the night and remove them after.
