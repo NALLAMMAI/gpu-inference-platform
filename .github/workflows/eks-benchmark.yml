@@ -37,6 +37,11 @@ on:
         required: true
         default: '0'
         type: string
+      profile:
+        description: 'Autoscaling test: minute:rate points, e.g. 0:5,50:15. Replaces rate, duration, cooldown and stop'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -62,6 +67,7 @@ jobs:
       TARGETS: ${{ inputs.targets }}
       COOLDOWN: ${{ inputs.cooldown }}
       STOP_AFTER_BREAKS: ${{ inputs.stop_after_breaks }}
+      PROFILE: ${{ inputs.profile }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,8 +79,14 @@ jobs:
           [[ "$COOLDOWN" =~ ^[0-9]+$ ]] || { echo "::error::bad cooldown: $COOLDOWN"; exit 1; }
           [[ "$STOP_AFTER_BREAKS" =~ ^[0-9]+$ ]] || { echo "::error::bad stop_after_breaks: $STOP_AFTER_BREAKS"; exit 1; }
           rates=$(tr ',' '\n' <<< "$RATE" | wc -l)
-          targets=$(tr ',' '\n' <<< "$TARGETS" | wc -l)
-          minutes=$(( rates * targets * (DURATION_S + COOLDOWN) / 60 ))
+          n_targets=$(tr ',' '\n' <<< "$TARGETS" | wc -l)
+          minutes=$(( rates * n_targets * (DURATION_S + COOLDOWN) / 60 ))
+          if [ -n "$PROFILE" ]; then
+            [[ "$PROFILE" =~ ^0:[0-9]+(\.[0-9]+)?(,[0-9]+:[0-9]+(\.[0-9]+)?)+$ ]] || { echo "::error::bad profile: $PROFILE"; exit 1; }
+            [ "$TARGETS" = router ] || { echo "::error::A profile needs targets=router, which finds new replicas."; exit 1; }
+            last=${PROFILE##*,}
+            minutes=${last%%:*}
+          fi
           echo "About $minutes minutes of load and waiting"
           if [ "$minutes" -gt 95 ]; then
             echo "::error::That needs about $minutes minutes; the limit is 95. Use fewer rates per run."
@@ -134,6 +146,15 @@ jobs:
           settings=$(jq -r .name "$RESULTS/vllm-settings.json")
           status=0
           first=true
+          LOAD=(--rate "$RATE" --duration-s "$DURATION_S" --cooldown "$COOLDOWN"
+            --stop-after-breaks "$STOP_AFTER_BREAKS")
+          if [ -n "$PROFILE" ]; then
+            LOAD=(--profile "$PROFILE")
+            # Records when pods and GPU nodes come and go. Read-only.
+            python3 benchmarks/instructcoder/scaling_log.py watch --out "$RESULTS/scaling-events.csv" &
+            watcher=$!
+            trap 'kill "$watcher" && wait "$watcher" || true' EXIT
+          fi
           for target in ${TARGETS//,/ }; do
             if [ "$first" = false ]; then sleep "$COOLDOWN"; fi
             first=false
@@ -145,8 +166,7 @@ jobs:
             # The same seed for both targets, so both get the same requests at the same times.
             .github/scripts/run-eks-load-test.sh "$RESULTS/$target" \
               --url "$url" --target "$target" --run-id "$RUN_ID" --settings "$settings" \
-              --rate "$RATE" --duration-s "$DURATION_S" --cooldown "$COOLDOWN" \
-              --stop-after-breaks "$STOP_AFTER_BREAKS" --save-outputs || status=1
+              "${LOAD[@]}" --save-outputs || status=1
           done
           exit "$status"
 
@@ -169,6 +189,10 @@ jobs:
             --save-prometheus "$RESULTS/validation-prometheus.json" \
             --save-scores "$RESULTS/validation-scores.csv" || status=$?
           cat "$RESULTS/validation.md" >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -n "$PROFILE" ]; then
+            python3 benchmarks/instructcoder/scaling_log.py per-pod --prometheus http://127.0.0.1:9090 \
+              --start "$(jq .run.started_at "$RESULTS/router/profile.json")" --out "$RESULTS/per-pod.csv" || status=1
+          fi
           exit "$status"
 
       - name: Upload the full results (with the generated text)

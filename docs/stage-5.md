@@ -99,11 +99,11 @@ Every rate is on the [benchmark page](../benchmarks/instructcoder/README.md#find
 | A. Router cost | 1 replica, direct and through the router | Added time to first token |
 | B. Two replicas | 2 fixed replicas, rate raised until the SLO breaks | Whether two L4s serve twice the load of one (20 req/s) |
 | C. Routing | 2 fixed replicas, several edits per file: round-robin against session | Prefix cache hit rate, time to first token, balance between replicas |
-| D. Slow rise | 1 to 2 replicas, from 5 to 15 req/s over 50 minutes | Whether the second replica is ready before the SLO breaks |
+| D. Slow rise | 1 to 2 replicas, from 5 to 15 req/s over 50 minutes, then 15 for 10 minutes | Whether the second replica is ready before the SLO breaks |
 | E. Sudden rise | 1 to 2 replicas, from 5 to 15 req/s at once | How long the SLO is broken, and how many requests fail |
 | F. Scale down | Load drops back to 5 req/s | Failed requests, and time until the node is gone |
 
-D and E record when each step happens: load rises, KEDA reacts, the node is ready, the image is pulled, the weights are loaded, the first request is served.
+D to F use round-robin routing, as in B. D and E record when each step happens: load rises, KEDA reacts, the node is ready, the image is pulled, the weights are loaded, the first request is served.
 
 **What to expect:** D rises by 0.2 req/s each minute, so it takes about 12 minutes to go from the scaling target (7.5) to the limit (10), about as long as the GKE cold start. It should be close. E should fail: 15 req/s is more than one L4 can serve, so the queue grows until the second replica is ready.
 
