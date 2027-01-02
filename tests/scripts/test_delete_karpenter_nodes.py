@@ -14,6 +14,8 @@ echo "$name $*" >> "$FAKE_LOG"
 case "$name $*" in
   "aws eks describe-cluster"*) exit "$FAKE_CLUSTER_EXIT" ;;
   "aws ec2 describe-instances"*) echo -n "$FAKE_INSTANCES"; exit "$FAKE_EC2_EXIT" ;;
+  "aws ec2 describe-network-interfaces"*) echo -n "$FAKE_CARDS"; exit "$FAKE_CARDS_EXIT" ;;
+  "aws ec2 delete-network-interface"*) exit "$FAKE_CARDS_EXIT" ;;
   "aws "*) exit 0 ;;
   *) exit "$FAKE_KUBE_EXIT" ;;
 esac
@@ -28,7 +30,7 @@ def run(tmp_path):
     log = tmp_path / "calls.log"
     log.touch()
 
-    def _run(cluster=True, instances="", kube_ok=True, ec2_ok=True):
+    def _run(cluster=True, instances="", kube_ok=True, ec2_ok=True, cards="", cards_ok=True):
         env = {
             **os.environ,
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
@@ -37,6 +39,8 @@ def run(tmp_path):
             "FAKE_INSTANCES": instances,
             "FAKE_KUBE_EXIT": "0" if kube_ok else "1",
             "FAKE_EC2_EXIT": "0" if ec2_ok else "254",
+            "FAKE_CARDS": cards,
+            "FAKE_CARDS_EXIT": "0" if cards_ok else "254",
         }
         result = subprocess.run(
             ["bash", str(SCRIPT), "test-cluster"], env=env, capture_output=True, text=True, check=False
@@ -80,3 +84,29 @@ def test_only_this_clusters_karpenter_nodes_are_looked_up(run):
 def test_fails_if_ec2_cannot_be_checked(run):
     result, _ = run(ec2_ok=False)
     assert result.returncode != 0
+
+
+@pytest.mark.parametrize("instances", ["", "i-1"])
+def test_leftover_network_cards_are_deleted_after_the_nodes(run, instances):
+    result, calls = run(instances=instances, cards="eni-1\teni-2")
+    assert result.returncode == 0
+    deletes = [call for call in calls if "delete-network-interface" in call]
+    assert [call.split()[-1] for call in deletes] == ["eni-1", "eni-2"]
+    if instances:
+        assert position(calls, "aws ec2 wait") < position(calls, "aws ec2 describe-network-interfaces")
+
+
+def test_only_this_clusters_unused_cards_are_looked_up(run):
+    _, calls = run()
+    lookup = next(call for call in calls if "describe-network-interfaces" in call)
+    assert "tag:cluster.k8s.amazonaws.com/name,Values=test-cluster" in lookup
+    assert "tag:eks:eni:owner,Values=amazon-vpc-cni" in lookup
+    assert "Name=status,Values=available" in lookup
+    assert not any("delete-network-interface" in call for call in calls)
+
+
+def test_a_card_that_cannot_be_deleted_does_not_stop_the_destroy(run):
+    result, calls = run(cards="eni-1\teni-2", cards_ok=False)
+    assert result.returncode == 0
+    assert "Could not delete network card eni-1" in result.stdout
+    assert "aws ec2 delete-network-interface --network-interface-id eni-2" in calls
