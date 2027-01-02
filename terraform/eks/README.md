@@ -1,6 +1,6 @@
 # EKS cluster (Stage 5)
 
-Not run yet. The plan is in [`docs/stage-5.md`](../../docs/stage-5.md).
+First served a model on January 1, 2027, with one GPU. Two GPUs and autoscaling haven't run yet. The plan and results are in [`docs/stage-5.md`](../../docs/stage-5.md).
 
 ## One-time setup
 

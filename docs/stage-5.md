@@ -1,6 +1,6 @@
 # Stage 5: scale vLLM with load, and route requests between replicas
 
-Status: **planned** (December 28, 2026). Nothing here has been built or run yet.
+Status: **in progress**. Part 1 ran on December 28–29, 2026, and the first check of Part 2 on January 1, 2027. Part 3 (two GPUs) has not run yet.
 
 ## Problem
 
@@ -74,6 +74,23 @@ To run it: `make kind-up`, then `make kind-forward` and `make kind-scale-test`.
 Terraform for the cluster in its own folder and state, and GitHub Actions workflows to start, deploy and destroy it, with typed confirmations as on GKE. Settings that only fit GKE, such as the GPU node label, become chart values. The load test moves to its own pod on a CPU node; today it runs inside the vLLM pod, which doesn't work with two of them.
 
 First check: one replica on `g6.xlarge`, sent requests directly, at 7.5 and 10 req/s. The GPU is the same as on GKE but the machine isn't, so the earlier numbers need confirming before anything is compared with them.
+
+**Result (January 1, 2027, one 10-minute trial per rate): one L4 has the same limit on EKS as on GKE.** The check covered the 16-bit baseline as well as k3 + fp8. Each run started at 3 req/s and stopped after two rates broke the SLO. Steady-state p95 time per output token (ms, limit 100):
+
+| Setting | Rate (req/s) | EKS | GKE ([Stage 2](stage-2.md)) | SLO |
+| --- | ---: | ---: | ---: | --- |
+| Baseline | 5 | 91.8 | 97.5 | pass |
+| Baseline | 5.5 | 105.2 | 119.8 | fail |
+| k3 + fp8 | 10 | 77.9 | 76.2 | pass |
+| k3 + fp8 | 11 | 108.6 | 114.9 | fail |
+
+- **The limit is 5 req/s for the baseline and 10 for k3 + fp8, on both.** At 10 req/s, 73 requests were in flight on both, so the scaling target from Stage 2 still applies.
+- **EKS was 2–6% faster in mean time per token at the rates within the SLO that both ran, and equal at 10 req/s.** Stage 1 saw 3–8% between two GKE nodes, so this doesn't show that one cloud is faster.
+- **No request failed.** Time per token broke the SLO each time, not time to first token.
+- **The two settings ran on different `g6.xlarge` nodes.** Deploying k3 + fp8 made Karpenter create a second node, because the new pod started while the old one still held the GPU.
+- **The router only got a smoke test.** The load went straight to vLLM; test A measures the router.
+
+Every rate is on the [benchmark page](../benchmarks/instructcoder/README.md#findings).
 
 ## Part 3: measurements
 

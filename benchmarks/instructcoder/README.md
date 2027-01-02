@@ -131,6 +131,8 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 | 2 | baseline, search-replace | concurrency 1, 64 requests | vllm | [`ic-l4-49871497540`](results/ic-l4-49871497540/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/OtC7N20mbH2jc4Ypw5yKmHv0Zr6lAXeQ) |
 | 2 | baseline, search-replace | 5 and 6 req/s, 10 min each | vllm | [`ic-l4-49873660094`](results/ic-l4-49873660094/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/KJKlEowCczhlMm3s2vqrw0o5CICieJIH) |
 | 2 | baseline, search-replace | 3, 4 and 4.5 req/s, 10 min each | vllm | [`ic-l4-49880319958`](results/ic-l4-49880319958/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/a9kz8idynkpwExhjcaeqP6D1yPxicdb5) |
+| 5 | baseline, on EKS | 3–6 req/s, 10 min each | vllm | [`ic-eks-53140199888`](results/ic-eks-53140199888/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/dULXEReCJ0r5IcFHOb5wE0kwDCx5n0d3) |
+| 5 | k3 + fp8, on EKS | 3–12 req/s, 10 min each | vllm | [`ic-eks-53162715015`](results/ic-eks-53162715015/) | [snapshot](https://snapshots.raintank.io/dashboard/snapshot/h2z389poTK6u7H7kETq8wENWWr55mWog) |
 
 ## Findings
 
@@ -213,3 +215,27 @@ From Stage 2, the per-request files are committed compressed (`.json.gz`, `.csv.
 - **74–77% of edits apply** (with the indentation rule), at every load, against 98% of whole-file edits parsing.
 
 Write-up: [Stage 2](../../docs/stage-2.md).
+
+**Stage 5, EKS check (January 1, 2027):** the baseline and k3 + fp8 on one L4 in AWS (`g6.xlarge`), single trials, each setting on a different node. The client ran in its own pod on the CPU node, not inside the vLLM pod as on GKE. Steady-state p95 time per output token (ms), next to the Stage 2 runs on GKE:
+
+| Rate (req/s) | Baseline, EKS | Baseline, GKE | k3 + fp8, EKS | k3 + fp8, GKE |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 74.5 | | 28.4 | |
+| 3.5 | 77.2 | 81.2 | | |
+| 4 | 86.4 | 93.6 | | 33.5 |
+| 4.5 | 86.1 | 92.0 | | |
+| 5 | 91.8 | 97.5 | 33.8 | 34.8 |
+| 5.5 | 105.2 | 119.8 | | 36.7 |
+| 6 | 110.5 | 121.1 | | 38.8 |
+| 7 | | | 40.8 | 42.2 |
+| 9 | | | 58.5 | 60.1 |
+| 10 | | | 77.9 | 76.2 |
+| 11 | | | 108.6 | 114.9 |
+| 12 | | | 180.2 | 207.4 |
+
+- **Same limits on both clouds:** the baseline passes at 5 req/s and k3 + fp8 at 10.
+- **p95 TTFT stays under 320 ms at every rate within the SLO,** and no request failed.
+- **k3 accepts 73–74% of its guessed tokens,** as on GKE.
+- **About 98% of edits parse,** at every rate and for both settings.
+
+Write-up: [Stage 5](../../docs/stage-5.md).
