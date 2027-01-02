@@ -3,7 +3,7 @@
     uv run python benchmarks/instructcoder/validate.py benchmarks/instructcoder/results/<run> \\
         [--prometheus http://127.0.0.1:9090] [--out <run>/validation.md]
 
-RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json files, or the
+RESULTS is a folder written by load_test.py (concurrency-N.json / rate-R.json / profile.json files, or the
 .json.gz copies strip_outputs.py makes), or a folder of such folders (one per target, as
 the benchmark workflow writes them).
 
@@ -13,7 +13,7 @@ Measurement checks, per level:
   listing the examples (often one prompt the model loops on, the same at every level),
   more fails (the cap is too low and truncates answers);
 - the steady window holds enough requests for a p95;
-- with --rate: the client sent requests on time (it shares CPUs with vLLM, and a late
+- with --rate or --profile: the client sent requests on time (it shares CPUs with vLLM, and a late
   sender makes the server look better than it is);
 - with --rate: whether requests piled up during the level (a note, not a failure: it
   means the rate is above what the server can sustain).
@@ -100,7 +100,14 @@ class Level:
 
 
 # Level files are JSON, or gzip-compressed JSON in committed results (strip_outputs.py).
-LEVEL_GLOBS = ("concurrency-*.json", "concurrency-*.json.gz", "rate-*.json", "rate-*.json.gz")
+LEVEL_GLOBS = (
+    "concurrency-*.json",
+    "concurrency-*.json.gz",
+    "rate-*.json",
+    "rate-*.json.gz",
+    "profile.json",
+    "profile.json.gz",
+)
 
 
 def level_files(folder: Path) -> list[Path]:
@@ -124,7 +131,8 @@ def load_levels(folder: Path) -> list[Level]:
             Level(
                 record["run"].get("target", folder.name),
                 f"{name}={value}",
-                float(value),
+                # A profile has no single load, and is always the only level of its run.
+                0.0 if name == "profile" else float(value),
                 record["run"],
                 record["summary"],
                 results,
@@ -179,7 +187,7 @@ def measurement_checks(lv: Level) -> list[Check]:
             "PASS" if steady_n >= MIN_STEADY_REQUESTS else short,
             f"{steady_n} requests (need {MIN_STEADY_REQUESTS} for a usable p95)",
         )
-    if lv.label.startswith("rate="):
+    if not lv.label.startswith("concurrency="):
         lag = s.get("send_lag_ms_p95")
         if lag is None:
             add("client sent on time", "SKIP", "no planned send times recorded")
@@ -190,7 +198,8 @@ def measurement_checks(lv: Level) -> list[Check]:
                 f"send lag p95 {lag:.1f} ms, max {s['send_lag_ms_max']:.1f} ms",
             )
         start, end = s.get("steady_from_s"), s.get("steady_to_s")
-        if start is not None and end is not None:
+        # With a profile the rate changes on purpose; timeline.csv shows what happened when.
+        if start is not None and end is not None and lv.label.startswith("rate="):
             mid = (start + end) / 2
             first = load_test.time_avg_in_flight(lv.results, start, mid)
             second = load_test.time_avg_in_flight(lv.results, mid, end)
@@ -535,7 +544,9 @@ def main(argv: list[str] | None = None) -> int:
 
     targets = find_targets(args.results)
     if not targets:
-        raise SystemExit(f"No concurrency-*.json or rate-*.json files (or .json.gz) under {args.results}")
+        raise SystemExit(
+            f"No concurrency-*.json, rate-*.json or profile.json files (or .json.gz) under {args.results}"
+        )
     examples = None
     has_outputs = any(r.output for lvs in targets for lv in lvs for r in lv.results)
     # Search/replace replies are applied to the example's input, so they need the dataset.

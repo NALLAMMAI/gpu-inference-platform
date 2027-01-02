@@ -4,7 +4,7 @@
 
 RESULTS is a folder written by load_test.py, or a folder of such folders (one per
 target). OUT gets the same files and layout, except that:
-- every request's `output` in the concurrency-N.json / rate-R.json files is set to null,
+- every request's `output` in the concurrency-N.json / rate-R.json / profile.json files is set to null,
   each file's run info says so, and the file is written gzip-compressed as .json.gz;
 - validation-scores.csv (one row per request) is gzip-compressed to validation-scores.csv.gz.
 summary.csv, validation.md and anything else are copied unchanged. validate.py reads the
@@ -28,7 +28,7 @@ import shutil
 import sys
 from pathlib import Path
 
-LEVEL_FILE = re.compile(r"^(concurrency|rate)-[0-9.]+\.json(\.gz)?$")
+LEVEL_FILE = re.compile(r"^((concurrency|rate)-[0-9.]+|profile)\.json(\.gz)?$")
 COMPRESS = {"validation-scores.csv"}  # per-request files copied compressed
 NOTE = "removed before committing; the full text is in the workflow artifact"
 

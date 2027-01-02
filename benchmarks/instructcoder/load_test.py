@@ -18,7 +18,7 @@ can measure time to first token (TTFT) as well as total latency.
     # Reportable numbers: run inside the cluster with the "Run InstructCoder
     # Benchmark" workflow, once against vLLM directly and once through the gateway.
 
-Two ways to apply load, one per run:
+Three ways to apply load, one per run:
 
 - --concurrency (closed loop): keep exactly N requests in flight; a new one starts
   when one finishes. All N start together, so the first N wait for each other's
@@ -26,6 +26,10 @@ Two ways to apply load, one per run:
 - --rate (open loop): requests arrive at random (Poisson) times at R per second on
   average, however many are already running, as independent users would. The
   arrival times come from --seed and the rate, so every target gets the same ones.
+- --profile (open loop, rate changing over time): minute:rate points joined by straight
+  lines, for autoscaling tests. 0:5,50:15 rises from 5 to 15 requests/s over 50 minutes;
+  a minute given twice is a sudden change (0:5,10:5,10:15,40:15). Also writes
+  timeline.csv: one row per minute, with whether that minute's requests met the SLO.
 
 Steady state: every summary also has steady_* fields, computed only from requests
 sent after the start-up phase and finished before the last request was sent, so the
@@ -39,7 +43,7 @@ and downloaded on first use to a local cache (the dataset card states no license
 the data is not committed to this repository). The validation split is used so the
 training split stays unseen for the fine-tuning stage.
 
-Output: one JSON file per level, concurrency-N.json or rate-R.json (a summary plus
+Output: one JSON file per level, concurrency-N.json, rate-R.json or profile.json (a summary plus
 every request's measurements, including when it was sent), and a summary.csv, in --out.
 Generated text is not saved unless --save-outputs is given.
 
@@ -71,6 +75,7 @@ import argparse
 import asyncio
 import csv
 import json
+import math
 import random
 import re
 import statistics
@@ -432,9 +437,9 @@ def max_in_flight(results: list[Result]) -> int:
 
 
 def summarize(
-    level: tuple[str, float], results: list[Result], wall_s: float, ramp_s: float = float("inf")
+    level: tuple[str, float | str], results: list[Result], wall_s: float, ramp_s: float = float("inf")
 ) -> dict:
-    """level is ("concurrency", N) or ("rate", R); ramp_s is when the start-up phase ends."""
+    """level is ("concurrency", N), ("rate", R) or ("profile", text); ramp_s ends the start-up phase."""
     ok = [r for r in results if r.ok]
     ttft_ms = [r.ttft_s * 1000 for r in ok if r.ttft_s is not None]
     latency_s = [r.latency_s for r in ok]
@@ -508,8 +513,8 @@ def breaks_slo(summary: dict, ttft_ms: float, tpot_ms: float) -> bool:
 
 
 def level_label(summary: dict) -> tuple[str, str]:
-    """("concurrency", "16") or ("rate", "2.5"): the level's Prometheus label and file name."""
-    name = "concurrency" if "concurrency" in summary else "rate"
+    """("concurrency", "16"), ("rate", "2.5") or ("profile", "0:5,50:15"): the level's Prometheus label."""
+    name = next(n for n in ("concurrency", "rate", "profile") if n in summary)
     value = summary[name]
     return name, f"{value:g}" if isinstance(value, float) else str(value)
 
@@ -590,11 +595,90 @@ def arrival_times(n: int, rate: float, seed: int) -> list[float]:
     return times
 
 
-async def run_rate_level(
+def parse_profile(text: str) -> list[tuple[float, float]]:
+    """ "0:5,50:15" -> [(0, 5), (3000, 15)]: (seconds, requests/s) points. Raises ValueError."""
+    points = [(float(m) * 60, float(r)) for m, r in (p.split(":") for p in text.split(","))]
+    times = [t for t, _ in points]
+    if times[0] != 0 or times != sorted(times) or times[-1] <= 0:
+        raise ValueError("minutes must start at 0 and not go back")
+    if any(not 0 < r < math.inf for _, r in points) or not math.isfinite(times[-1]):
+        raise ValueError("rates must be greater than 0")
+    return points
+
+
+def profile_rate(points: list[tuple[float, float]], t: float) -> float:
+    """The planned rate at t seconds; at a sudden change, the new one."""
+    for (t0, r0), (t1, r1) in zip(points, points[1:], strict=False):
+        if t0 <= t < t1:
+            return r0 + (r1 - r0) * (t - t0) / (t1 - t0)
+    return points[-1][1]
+
+
+def profile_arrival_times(points: list[tuple[float, float]], seed: int) -> list[float]:
+    """Poisson arrivals at a rate that follows the profile, until it ends.
+
+    The expected number of requests up to a time is the area under the rate line, and it
+    grows by an exponential amount averaging 1 between requests. So: draw the amounts, and
+    find when the area reaches each total.
+    """
+    rng = random.Random(f"{seed}-{points}")
+    times = []
+    target = rng.expovariate(1)
+    done = 0.0  # area under the segments before this one
+    for (t0, r0), (t1, r1) in zip(points, points[1:], strict=False):
+        if t1 == t0:
+            continue
+        slope = (r1 - r0) / (t1 - t0)
+        area = (r0 + r1) / 2 * (t1 - t0)
+        while target < done + area:
+            need = target - done
+            # Solve r0 * x + slope / 2 * x^2 = need; this form also works for slope 0.
+            times.append(t0 + 2 * need / (r0 + math.sqrt(r0 * r0 + 2 * slope * need)))
+            target += rng.expovariate(1)
+        done += area
+    return times
+
+
+def timeline(
+    results: list[Result],
+    points: list[tuple[float, float]],
+    started_at: float,
+    slo_ttft_ms: float,
+    slo_tpot_ms: float,
+    window_s: float = 60,
+) -> list[dict]:
+    """One row per window_s seconds, about the requests sent in it (not the ones that finished in it)."""
+    rows = []
+    for k in range(math.ceil(points[-1][0] / window_s)):
+        start, end = k * window_s, min((k + 1) * window_s, points[-1][0])
+        sent = [r for r in results if r.sent_s is not None and start <= r.sent_s < end]
+        ok = [r for r in sent if r.ok]
+        ttft = percentile([r.ttft_s * 1000 for r in ok if r.ttft_s is not None], 95)
+        tpot = percentile([t for t in map(tpot_ms, ok) if t is not None], 95)
+        failed = len(sent) - len(ok)
+        p95 = {"failed": failed, "steady_ttft_ms_p95": ttft, "steady_tpot_ms_p95": tpot}
+        rows.append(
+            {
+                "minute": round(start / 60, 2),
+                "time_utc": datetime.fromtimestamp(started_at + start, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "planned_rate": round(profile_rate(points, (start + end) / 2), 2),
+                "requests": len(sent),
+                "failed": failed,
+                "in_flight_mean": round(time_avg_in_flight(results, start, end), 1),
+                "ttft_ms_p95": round(ttft, 1) if ttft is not None else None,
+                "tpot_ms_p95": round(tpot, 1) if tpot is not None else None,
+                "meets_slo": not breaks_slo(p95, slo_ttft_ms, slo_tpot_ms),
+            }
+        )
+    return rows
+
+
+async def run_open_loop(
     client: httpx.AsyncClient,
     url: str,
     model: str,
-    rate: float,
+    level: tuple[str, float | str],
+    schedule: list[float],
     batch: list[tuple[int, dict]],
     args: argparse.Namespace,
     cache_salt: str | None,
@@ -606,22 +690,27 @@ async def run_rate_level(
         await asyncio.sleep(max(0.0, start + when - time.perf_counter()))
         return await one_request(client, url, model, index, example, args, cache_salt, start)
 
-    schedule = arrival_times(len(batch), rate, args.seed)
     results = await asyncio.gather(*(at(w, i, ex) for w, (i, ex) in zip(schedule, batch, strict=True)))
     for result, planned in zip(results, schedule, strict=True):
         result.planned_s = planned
-    return summarize(("rate", rate), results, time.perf_counter() - start, args.ramp_s), results
+    return summarize(level, results, time.perf_counter() - start, args.ramp_s), results
 
 
 async def main_async(args: argparse.Namespace) -> int:
     examples = load_examples(args.data_cache)
     rng = random.Random(args.seed)
-    if args.rate:
+    points = parse_profile(args.profile) if args.profile else []
+    profile_schedule = profile_arrival_times(points, args.seed) if points else []
+    if points:
+        mode, levels = "profile", [args.profile]
+    elif args.rate:
         mode, levels = "rate", [float(r) for r in args.rate.split(",")]
     else:
         mode, levels = "concurrency", [int(c) for c in args.concurrency.split(",")]
 
-    def requests_at(level: float) -> int:
+    def requests_at(level: float | str) -> int:
+        if mode == "profile":
+            return len(profile_schedule)
         # With --duration-s every rate level lasts about as long; otherwise --num-requests.
         if mode == "rate" and args.duration_s:
             return max(1, round(level * args.duration_s))
@@ -642,7 +731,7 @@ async def main_async(args: argparse.Namespace) -> int:
     def salt(label: str) -> str | None:
         return f"{salt_prefix}-{label}" if salt_prefix else None
 
-    if mode == "rate":
+    if mode != "concurrency":
         # Open loop: never make a request wait for a free connection.
         limits = httpx.Limits(
             max_connections=None, max_keepalive_connections=None, keepalive_expiry=KEEPALIVE_EXPIRY_S
@@ -677,7 +766,15 @@ async def main_async(args: argparse.Namespace) -> int:
             started_at = time.time()
             if mode == "rate":
                 level_salt = salt(f"r{level:g}")
-                summary, results = await run_rate_level(client, url, model, level, batch, args, level_salt)
+                schedule = arrival_times(len(batch), level, args.seed)
+                summary, results = await run_open_loop(
+                    client, url, model, ("rate", level), schedule, batch, args, level_salt
+                )
+            elif mode == "profile":
+                level_salt = salt("profile")
+                summary, results = await run_open_loop(
+                    client, url, model, ("profile", level), profile_schedule, batch, args, level_salt
+                )
             else:
                 level_salt = salt(f"c{level}")
                 summary, results = await run_level(client, url, model, level, batch, args, level_salt)
@@ -696,13 +793,22 @@ async def main_async(args: argparse.Namespace) -> int:
                 "max_tokens": args.max_tokens,
                 "temperature": args.temperature,
                 "output_format": args.output_format,
-                "ramp_s": args.ramp_s if mode == "rate" else None,
+                "ramp_s": args.ramp_s if mode != "concurrency" else None,
                 "stop_after_breaks": args.stop_after_breaks or None,
                 "started_at": round(started_at, 3),
                 "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             record = {"run": run_info, "summary": summary, "results": [asdict(r) for r in results]}
-            (out / f"{name}-{value}.json").write_text(json.dumps(record, indent=2))
+            file_name = "profile" if mode == "profile" else f"{name}-{value}"
+            (out / f"{file_name}.json").write_text(json.dumps(record, indent=2))
+            if mode == "profile":
+                rows = timeline(results, points, started_at, args.slo_ttft_ms, args.slo_tpot_ms)
+                with (out / "timeline.csv").open("w", newline="") as f:
+                    writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+                    writer.writeheader()
+                    writer.writerows(rows)
+                missed = [row["minute"] for row in rows if not row["meets_slo"]]
+                print(f"Minutes that missed the SLO: {len(missed)} of {len(rows)} {missed}")
             print(
                 f"{name}={value:>4}  ok={summary['succeeded']}/{summary['requests']}  "
                 f"out_tok/s={summary['output_tokens_per_s']}  ttft_p95_ms={summary['ttft_ms_p95']}  "
@@ -743,6 +849,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--rate",
         help="comma-separated arrival rates in requests/s (open loop); replaces --concurrency",
+    )
+    parser.add_argument(
+        "--profile",
+        help="minute:rate points for a rate that changes over time, e.g. 0:5,50:15; replaces --rate",
     )
     parser.add_argument(
         "--duration-s",
@@ -809,6 +919,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--stop-after-breaks must be 0 or more")
     if args.settings is not None and not is_label(args.settings):
         parser.error("--settings may only use letters, digits, '-', '_' and '.'")
+    if args.profile:
+        if args.rate or args.stop_after_breaks:
+            parser.error("--profile can't be combined with --rate or --stop-after-breaks")
+        try:
+            parse_profile(args.profile)
+        except ValueError as exc:
+            parser.error(f"--profile must be minute:rate points, e.g. 0:5,50:15 ({exc})")
     if args.rate:
         try:
             rates = [float(r) for r in args.rate.split(",")]

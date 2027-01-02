@@ -482,3 +482,98 @@ def test_output_format_picks_the_prompt_and_is_recorded(tmp_path, fake_vllm_serv
     assert asyncio.run(load_test.main_async(args)) == 0
     record = json.loads((tmp_path / "out" / "concurrency-1.json").read_text())
     assert record["run"]["output_format"] == "search-replace"
+
+
+# --- --profile: a rate that changes over time ---
+
+
+def test_profile_arrivals_follow_the_rate_line():
+    load_test = _load_script()
+    points = load_test.parse_profile("0:5,50:15,60:15")
+    assert points == [(0, 5), (3000, 15), (3600, 15)]
+    times = load_test.profile_arrival_times(points, seed=0)
+    assert times == sorted(times) == load_test.profile_arrival_times(points, seed=0)
+    assert times[-1] < 3600
+
+    def per_s(start, end):
+        return sum(start <= t < end for t in times) / (end - start)
+
+    # 10 minutes each; the planned averages are 6, 14 and 15 requests/s.
+    assert per_s(0, 600) == pytest.approx(6, rel=0.05)
+    assert per_s(2400, 3000) == pytest.approx(14, rel=0.05)
+    assert per_s(3000, 3600) == pytest.approx(15, rel=0.05)
+
+
+def test_profile_with_sudden_changes():
+    load_test = _load_script()
+    points = load_test.parse_profile("0:5,10:5,10:15,20:15,20:5,30:5")
+    times = load_test.profile_arrival_times(points, seed=1)
+    counts = [sum(a <= t < a + 600 for t in times) for a in (0, 600, 1200)]
+    assert counts == [pytest.approx(n, rel=0.07) for n in (3000, 9000, 3000)]
+    assert [load_test.profile_rate(points, t) for t in (0, 599, 600, 1199, 1200, 1800)] == [
+        5,
+        5,
+        15,
+        15,
+        5,
+        5,
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad", ["5", "1:5,2:6", "0:5", "0:5,10:0", "0:5,20:6,10:7", "0:5,ten:6", "0:5,nan:6"]
+)
+def test_bad_profiles_are_rejected(tmp_path, capsys, bad):
+    load_test = _load_script()
+    with pytest.raises(SystemExit):
+        _args(load_test, tmp_path, "--profile", bad)
+    assert "--profile must be" in capsys.readouterr().err
+
+
+def test_timeline_reports_each_minute_by_when_requests_were_sent():
+    load_test = _load_script()
+    points = [(0.0, 1.0), (120.0, 1.0)]
+    # The first minute is fast. One request of the second minute waits 5 s for its first token.
+    results = [_result(load_test, t, 1.0) for t in range(0, 60, 10)]
+    results += [_result(load_test, 70, 6.0, ttft_s=5.0), _result(load_test, 110, 20.0, ok=False)]
+    rows = load_test.timeline(results, points, 0.0, 1000, 1000)
+    assert [(r["minute"], r["requests"], r["failed"], r["meets_slo"]) for r in rows] == [
+        (0.0, 6, 0, True),
+        (1.0, 2, 1, False),
+    ]
+    assert rows[1]["time_utc"] == "1970-01-01T00:01:00Z"
+    assert rows[1]["ttft_ms_p95"] == 5000
+    # 6 s of one request and 10 s of the other fall inside the second minute.
+    assert rows[1]["in_flight_mean"] == round(16 / 60, 1)
+
+
+def test_profile_run_writes_results_the_validator_and_stripper_read(tmp_path, fake_vllm_server, fast_vllm):
+    load_test = _load_script()
+    args = _args(
+        load_test,
+        tmp_path,
+        "--url",
+        fake_vllm_server.url,
+        "--profile",
+        "0:20,0.05:60",
+        "--ramp-s",
+        "0",
+        "--save-outputs",
+    )
+    assert asyncio.run(load_test.main_async(args)) == 0
+    record = json.loads((tmp_path / "out" / "profile.json").read_text())
+    assert record["summary"]["profile"] == "0:20,0.05:60"
+    assert record["run"]["cache_salt"].endswith("-profile")
+    assert record["summary"]["requests"] == len(record["results"]) > 60
+    assert (tmp_path / "out" / "timeline.csv").read_text().count("\n") == 2
+
+    sys.path.insert(0, str(SCRIPT.parent))
+    import strip_outputs
+    import validate
+
+    assert strip_outputs.strip(tmp_path / "out", tmp_path / "repo") == len(record["results"])
+    (level,) = validate.load_levels(tmp_path / "repo")
+    assert level.label == "profile=0:20,0.05:60"
+    checks = {c.name: c.status for c in validate.measurement_checks(level)}
+    assert checks["requests succeeded"] == checks["client sent on time"] == "PASS"
+    assert "requests did not pile up" not in checks
