@@ -1,6 +1,6 @@
 # Stage 5: scale vLLM with load, and route requests between replicas
 
-Status: **in progress**. Part 1 ran on December 28–29, 2026, and the first check of Part 2 on January 1, 2027. Part 3 (two GPUs) has not run yet.
+Status: **in progress**. Part 1 ran on December 28–29, 2026, the first check of Part 2 on January 1, 2027, and tests A and B of Part 3 on January 2. Tests C to F have not run yet.
 
 ## Problem
 
@@ -108,6 +108,22 @@ D and E record when each step happens: load rises, KEDA reacts, the node is read
 **What to expect:** D rises by 0.2 req/s each minute, so it takes about 12 minutes to go from the scaling target (7.5) to the limit (10), about as long as the GKE cold start. It should be close. E should fail: 15 req/s is more than one L4 can serve, so the queue grows until the second replica is ready.
 
 **Then shorten the cold start,** starting with the slowest step measured, one change at a time, and repeat D and E. Candidates: a faster image pull, and keeping the weights somewhere closer than Hugging Face.
+
+**Results of A and B (January 2, 2027, k3 + fp8, one 10-minute trial per rate): the router costs about 4 ms, and two L4s serve twice the load of one.** Steady-state p95:
+
+| Setup | Rate (req/s) | TTFT (ms) | Time per token (ms) | SLO |
+| --- | ---: | ---: | ---: | --- |
+| 1 replica, direct | 10 | 332 | 80.2 | pass |
+| 1 replica, through the router | 10 | 335 | 80.2 | pass |
+| 2 replicas, through the router | 20 | 297 | 78.1 | pass |
+| 2 replicas, through the router | 22 | 907 | 174.4 | fail |
+
+- **A: the same request got its first token 1–4 ms later through the router** (median, at 5, 7.5 and 10 req/s). Time per token barely changed.
+- **A also found a bug: 3 of 13,500 requests through the router failed.** The likely cause is that vLLM closed idle connections after 5 seconds while the router kept them for 15, so a request could be sent on a connection that was just closing. Reproduced with the fake vLLM, and fixed by making vLLM wait 75 seconds (`keepAliveSeconds`).
+- **B ran with the fix: none of 60,000 requests failed.** With two replicas the router also retries on the other one, so this doesn't show which of the two helped.
+- **Round-robin shared the load almost evenly up to 20 req/s:** on average 62 and 68 requests running on the two replicas. At 22, above the limit, it was 108 and 170. Round-robin doesn't look at how busy a replica is.
+
+Every rate is on the [benchmark page](../benchmarks/instructcoder/README.md#findings).
 
 ### Two things to get right for routing
 
